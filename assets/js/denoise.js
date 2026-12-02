@@ -1,221 +1,277 @@
 /* ============================================================
-   Tong Zhao — "4-Step Denoise" Diffusion Sampling Easter Egg
-   Standalone module · Zero dependencies · Light & dark adaptive
+   Tong Zhao — Portrait 10-Step Diffusion Denoise Easter Egg
+   Standalone module · Zero dependencies · Pixel-exact flow mix
+   with automatic fallback for local file:// preview
    ============================================================ */
 (function () {
   'use strict';
 
-  var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var TOTAL_STEPS = 10;
+  var STEP_MS = 185;
 
-  function isDark() {
-    return document.documentElement.getAttribute('data-theme') === 'dark';
-  }
-
-  function initFourStepDenoise() {
+  function initPhotoDenoise() {
+    var stage = document.getElementById('photo-stage');
+    var img = stage && stage.querySelector('.intro-photo');
+    var canvas = document.getElementById('photo-denoise');
+    var hud = document.getElementById('photo-hud');
     var btn = document.getElementById('denoise-btn');
-    if (!btn) return;
+    if (!stage || !img || !canvas || !btn) return;
 
-    function getFilterTargets() {
-      var list = [];
-      document.querySelectorAll('.wrap').forEach(function (el) { list.push(el); });
-      return list;
-    }
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
-    var overlay = null, noiseCanvas = null, nctx = null, hud = null;
-    var activeRunId = 0;
-    var noiseRaf = null;
+    var txtEl = btn.querySelector('.dp-txt');
     var timers = [];
+    var activeRunId = 0;
 
-    // 4-step noise schedule (matching eDMD: 1.00 -> 0.90 -> 0.75 -> 0.50 -> 0.00)
-    var STEPS = [
-      { idx: 0, sigma: '1.00', opacity: 0.86, blur: 15.0, sat: 0.65, scale: 4, hold: 420 },
-      { idx: 1, sigma: '0.90', opacity: 0.56, blur: 8.5,  sat: 0.78, scale: 3, hold: 410 },
-      { idx: 2, sigma: '0.75', opacity: 0.30, blur: 4.0,  sat: 0.88, scale: 2, hold: 410 },
-      { idx: 3, sigma: '0.50', opacity: 0.13, blur: 1.4,  sat: 0.95, scale: 2, hold: 390 },
-      { idx: 4, sigma: '0.00', opacity: 0.00, blur: 0.0,  sat: 1.00, scale: 1, hold: 780 }
-    ];
+    // Offscreen work buffers (created lazily)
+    var lowCanvas = null, lowCtx = null;
+    var tmpCanvas = null, tmpCtx = null;
+    var coarseNoise = null; // 4x4 block-correlated latent-like Gaussian noise
+    var fineNoise = null;   // per-pixel Gaussian noise
 
-    function ensureElements() {
-      if (overlay) return;
-      overlay = document.createElement('div');
-      overlay.id = 'denoise-overlay';
-      overlay.setAttribute('aria-hidden', 'true');
-
-      noiseCanvas = document.createElement('canvas');
-      noiseCanvas.className = 'denoise-noise';
-      overlay.appendChild(noiseCanvas);
-      nctx = noiseCanvas.getContext('2d');
-
-      hud = document.createElement('div');
-      hud.id = 'denoise-hud';
-      hud.setAttribute('role', 'status');
-      hud.setAttribute('aria-live', 'polite');
-      hud.innerHTML =
-        '<span class="dh-dot-wrap">' +
-          '<span class="dh-step" data-i="1"></span>' +
-          '<span class="dh-step" data-i="2"></span>' +
-          '<span class="dh-step" data-i="3"></span>' +
-          '<span class="dh-step" data-i="4"></span>' +
-        '</span>' +
-        '<span class="dh-label"></span>' +
-        '<span class="dh-sigma"></span>' +
-        '<span class="dh-bar"><span class="dh-fill"></span></span>';
-
-      document.body.appendChild(overlay);
-      document.body.appendChild(hud);
-
-      overlay.addEventListener('click', cancelDenoise);
-      document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && activeRunId) cancelDenoise();
-      });
+    function randn() {
+      var u = 0, v = 0;
+      while (u === 0) u = Math.random();
+      while (v === 0) v = Math.random();
+      return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
     }
 
-    var rngState = 0x9e3779b9;
-    function renderNoiseFrame(scale) {
-      if (!nctx || !noiseCanvas) return;
-      var vw = window.innerWidth || 1024;
-      var vh = window.innerHeight || 768;
-      var cw = Math.max(80, Math.min(460, Math.ceil(vw / (scale * 2))));
-      var ch = Math.max(60, Math.min(340, Math.ceil(vh / (scale * 2))));
-      if (noiseCanvas.width !== cw || noiseCanvas.height !== ch) {
-        noiseCanvas.width = cw;
-        noiseCanvas.height = ch;
+    function generateNoiseFields(w, h) {
+      var n = w * h * 3;
+      fineNoise = new Float32Array(n);
+      coarseNoise = new Float32Array(n);
+
+      // Fine pixel-level RGB Gaussian noise
+      for (var i = 0; i < n; i++) {
+        fineNoise[i] = randn();
       }
 
-      var img = nctx.createImageData(cw, ch);
-      var buf32 = new Uint32Array(img.data.buffer);
-      var dark = isDark();
-      var base = dark ? 28 : 226;
-      var spread = dark ? 52 : 58;
-      var s = rngState;
-
-      for (var i = 0, len = buf32.length; i < len; i++) {
-        s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
-        var a = (s & 255) / 255;
-        s ^= s << 13; s ^= s >>> 17; s ^= s << 5;
-        var b = (s & 255) / 255;
-        var g = (a + b - 1) * spread;
-        var v = Math.max(0, Math.min(255, (base + g) | 0));
-        var r = Math.max(0, Math.min(255, v - (dark ? 4 : 5)));
-        var bl = Math.max(0, Math.min(255, v + (dark ? 8 : 5)));
-        buf32[i] = (255 << 24) | (bl << 16) | (v << 8) | r;
+      // Coarse 4x4 latent-like Gaussian blocks (emulates early latent-diffusion structure)
+      var bw = Math.ceil(w / 4);
+      var bh = Math.ceil(h / 4);
+      var blocks = new Float32Array(bw * bh * 3);
+      for (var b = 0; b < blocks.length; b++) {
+        blocks[b] = randn();
       }
-      rngState = s || 0x12345678;
-      nctx.putImageData(img, 0, 0);
+      for (var y = 0; y < h; y++) {
+        var by = (y >> 2) * bw;
+        for (var x = 0; x < w; x++) {
+          var bi = (by + (x >> 2)) * 3;
+          var pi = (y * w + x) * 3;
+          coarseNoise[pi]     = blocks[bi];
+          coarseNoise[pi + 1] = blocks[bi + 1];
+          coarseNoise[pi + 2] = blocks[bi + 2];
+        }
+      }
     }
 
-    function setPageFilter(blurPx, sat) {
-      var val = blurPx > 0.05 ? ('blur(' + blurPx.toFixed(1) + 'px) saturate(' + sat.toFixed(2) + ')') : '';
-      getFilterTargets().forEach(function (el) { el.style.filter = val; });
+    function ensureBuffers(w, h) {
+      if (canvas.width !== w || canvas.height !== h) {
+        canvas.width = w;
+        canvas.height = h;
+      }
+      if (!lowCanvas) {
+        lowCanvas = document.createElement('canvas');
+        lowCtx = lowCanvas.getContext('2d');
+      }
+      if (!tmpCanvas) {
+        tmpCanvas = document.createElement('canvas');
+        tmpCtx = tmpCanvas.getContext('2d');
+      }
+      if (tmpCanvas.width !== w || tmpCanvas.height !== h) {
+        tmpCanvas.width = w;
+        tmpCanvas.height = h;
+      }
+    }
+
+    // Build a low-pass filtered version of the portrait at step k (0 -> coarsest, 10 -> crisp)
+    function getPortraitPixels(w, h, stepIdx) {
+      if (!img.complete || !img.naturalWidth) return null;
+      // Progressive spatial frequency schedule: coarse silhouette early -> crisp details late
+      var factors = [0.06, 0.08, 0.11, 0.16, 0.22, 0.32, 0.46, 0.64, 0.82, 0.94, 1.0];
+      var f = factors[Math.min(stepIdx, factors.length - 1)];
+      var lw = Math.max(8, Math.round(w * f));
+      var lh = Math.max(8, Math.round(h * f));
+
+      if (f < 0.99) {
+        lowCanvas.width = lw;
+        lowCanvas.height = lh;
+        lowCtx.imageSmoothingEnabled = true;
+        lowCtx.clearRect(0, 0, lw, lh);
+        lowCtx.drawImage(img, 0, 0, lw, lh);
+
+        tmpCtx.imageSmoothingEnabled = true;
+        tmpCtx.clearRect(0, 0, w, h);
+        tmpCtx.drawImage(lowCanvas, 0, 0, lw, lh, 0, 0, w, h);
+      } else {
+        tmpCtx.clearRect(0, 0, w, h);
+        tmpCtx.drawImage(img, 0, 0, w, h);
+      }
+
+      try {
+        return tmpCtx.getImageData(0, 0, w, h).data;
+      } catch (err) {
+        return null; // CORS taint fallback (e.g. file://)
+      }
+    }
+
+    function renderStep(w, h, stepIdx) {
+      var sigma = (TOTAL_STEPS - stepIdx) / TOTAL_STEPS; // 1.0 -> 0.0
+      var cleanData = getPortraitPixels(w, h, stepIdx);
+
+      // Noise mixing weight: pure Gaussian at step 0, smooth decay to 0 at step 10
+      var alpha = Math.pow(sigma, 1.25);
+      // Blend coarse latent noise early -> fine grain late
+      var coarseW = sigma * sigma;
+      var fineW = Math.sqrt(Math.max(0, 1 - coarseW * coarseW));
+
+      if (cleanData) {
+        img.style.filter = '';
+        var out = ctx.createImageData(w, h);
+        var dst = out.data;
+        var sigW = 1 - alpha;
+        var noiseGain = 68;
+
+        for (var p = 0, q = 0, len = w * h; p < len; p++, q += 4) {
+          var ni = p * 3;
+          var nr = coarseNoise[ni]     * coarseW + fineNoise[ni]     * fineW;
+          var ng = coarseNoise[ni + 1] * coarseW + fineNoise[ni + 1] * fineW;
+          var nb = coarseNoise[ni + 2] * coarseW + fineNoise[ni + 2] * fineW;
+
+          var cr = 128 + nr * noiseGain;
+          var cg = 128 + ng * noiseGain;
+          var cb = 128 + nb * noiseGain;
+
+          var r = cleanData[q]     * sigW + cr * alpha;
+          var g = cleanData[q + 1] * sigW + cg * alpha;
+          var b = cleanData[q + 2] * sigW + cb * alpha;
+
+          dst[q]     = r < 0 ? 0 : (r > 255 ? 255 : r | 0);
+          dst[q + 1] = g < 0 ? 0 : (g > 255 ? 255 : g | 0);
+          dst[q + 2] = b < 0 ? 0 : (b > 255 ? 255 : b | 0);
+          dst[q + 3] = 255;
+        }
+        ctx.putImageData(out, 0, 0);
+        canvas.style.opacity = stepIdx === TOTAL_STEPS ? '0' : '1';
+      } else {
+        // Fallback when file:// blocks getImageData: progressive blur on <img> + Gaussian noise canvas
+        var blurPx = sigma * 14;
+        img.style.filter = blurPx > 0.1 ? ('blur(' + blurPx.toFixed(1) + 'px)') : '';
+        var fb = ctx.createImageData(w, h);
+        var fdst = fb.data;
+        for (var i = 0, j = 0, total = w * h; i < total; i++, j += 4) {
+          var k = i * 3;
+          var r2 = 128 + (coarseNoise[k] * coarseW + fineNoise[k] * fineW) * 66;
+          var g2 = 128 + (coarseNoise[k + 1] * coarseW + fineNoise[k + 1] * fineW) * 66;
+          var b2 = 128 + (coarseNoise[k + 2] * coarseW + fineNoise[k + 2] * fineW) * 66;
+          fdst[j]     = r2 < 0 ? 0 : (r2 > 255 ? 255 : r2 | 0);
+          fdst[j + 1] = g2 < 0 ? 0 : (g2 > 255 ? 255 : g2 | 0);
+          fdst[j + 2] = b2 < 0 ? 0 : (b2 > 255 ? 255 : b2 | 0);
+          fdst[j + 3] = 255;
+        }
+        ctx.putImageData(fb, 0, 0);
+        canvas.style.opacity = alpha.toFixed(3);
+      }
     }
 
     function clearTimers() {
       for (var i = 0; i < timers.length; i++) clearTimeout(timers[i]);
       timers = [];
-      if (noiseRaf) {
-        window.cancelAnimationFrame(noiseRaf);
-        noiseRaf = null;
-      }
     }
 
-    function cancelDenoise() {
+    function finish() {
       activeRunId = 0;
       clearTimers();
-      setPageFilter(0, 1);
-      getFilterTargets().forEach(function (el) { el.classList.remove('is-denoising'); });
-      if (overlay) {
-        overlay.classList.remove('is-open');
-        overlay.style.opacity = '0';
-      }
+      img.style.filter = '';
+      canvas.style.opacity = '0';
+      stage.classList.remove('is-sampling', 'is-done');
       if (hud) hud.classList.remove('is-open', 'is-done');
       btn.classList.remove('is-running');
+      if (txtEl) txtEl.textContent = 'Denoise me';
     }
 
-    function runDenoise() {
-      ensureElements();
+    function runSampling() {
       clearTimers();
       var runId = ++activeRunId;
 
-      getFilterTargets().forEach(function (el) { el.classList.add('is-denoising'); });
+      var rect = img.getBoundingClientRect();
+      var dpr = Math.min(window.devicePixelRatio || 1, 2);
+      var w = Math.max(80, Math.round((rect.width || 165) * dpr));
+      var h = Math.max(80, Math.round((rect.height || 158) * dpr));
+      ensureBuffers(w, h);
+      generateNoiseFields(w, h);
+
+      stage.classList.add('is-sampling');
+      stage.classList.remove('is-done');
       btn.classList.add('is-running');
+      if (txtEl) txtEl.textContent = 'Sampling...';
 
-      overlay.classList.add('is-open');
-      hud.classList.remove('is-done');
-      hud.classList.add('is-open');
+      if (hud) {
+        hud.innerHTML =
+          '<span class="ph-txt">0/' + TOTAL_STEPS + ' · \u03c3=1.0</span>' +
+          '<span class="ph-bar"><span class="ph-fill"></span></span>';
+        hud.classList.remove('is-done');
+        hud.classList.add('is-open');
+      }
 
+      // Gently pulse the standalone flow backdrop if present
       try {
         window.dispatchEvent(new CustomEvent('site:denoise-pulse'));
-      } catch (e) { /* IE fallback not needed */ }
+      } catch (e) { /* noop */ }
 
-      var currentScale = STEPS[0].scale;
-      var lastNoiseTime = 0;
-      function tickNoise(ts) {
-        if (activeRunId !== runId) return;
-        if (!lastNoiseTime || ts - lastNoiseTime > 42) {
-          renderNoiseFrame(currentScale);
-          lastNoiseTime = ts;
-        }
-        noiseRaf = window.requestAnimationFrame(tickNoise);
-      }
+      for (var s = 0; s <= TOTAL_STEPS; s++) {
+        (function (step) {
+          var tId = setTimeout(function () {
+            if (activeRunId !== runId) return;
 
-      if (prefersReduced) {
-        renderNoiseFrame(2);
-      } else {
-        noiseRaf = window.requestAnimationFrame(tickNoise);
-      }
-
-      var elapsed = 0;
-      STEPS.forEach(function (st) {
-        var tId = setTimeout(function () {
-          if (activeRunId !== runId) return;
-          currentScale = st.scale;
-          if (st.opacity > 0) renderNoiseFrame(st.scale);
-
-          overlay.style.opacity = String(st.opacity);
-          setPageFilter(st.blur, st.sat);
-
-          var labelEl = hud.querySelector('.dh-label');
-          var sigmaEl = hud.querySelector('.dh-sigma');
-          var fillEl = hud.querySelector('.dh-fill');
-          if (labelEl) {
-            labelEl.textContent = st.idx === 4 ? 'Delivered' : ('Step ' + st.idx + '/4');
-          }
-          if (sigmaEl) {
-            sigmaEl.textContent = '\u03c3 = ' + st.sigma;
-          }
-          if (fillEl) {
-            fillEl.style.width = (st.idx * 25) + '%';
-          }
-          hud.querySelectorAll('.dh-step').forEach(function (dot) {
-            var n = Number(dot.getAttribute('data-i'));
-            dot.classList.toggle('is-lit', n <= st.idx);
-          });
-
-          if (st.idx === 4) {
-            hud.classList.add('is-done');
-            if (noiseRaf) {
-              window.cancelAnimationFrame(noiseRaf);
-              noiseRaf = null;
+            // Slightly refresh fine grain each step so discrete ODE steps feel alive
+            if (step > 0 && step < TOTAL_STEPS) {
+              for (var i = 0; i < fineNoise.length; i += 3) {
+                fineNoise[i]     = fineNoise[i] * 0.55 + randn() * 0.83;
+                fineNoise[i + 1] = fineNoise[i + 1] * 0.55 + randn() * 0.83;
+                fineNoise[i + 2] = fineNoise[i + 2] * 0.55 + randn() * 0.83;
+              }
             }
-            overlay.classList.remove('is-open');
-            var endId = setTimeout(function () {
-              if (activeRunId !== runId) return;
-              cancelDenoise();
-            }, st.hold);
-            timers.push(endId);
-          }
-        }, elapsed);
-        timers.push(tId);
-        elapsed += st.hold;
-      });
+
+            renderStep(w, h, step);
+
+            var sigma = ((TOTAL_STEPS - step) / TOTAL_STEPS).toFixed(1);
+            if (hud) {
+              var tEl = hud.querySelector('.ph-txt');
+              var fEl = hud.querySelector('.ph-fill');
+              if (tEl) {
+                tEl.textContent = step === TOTAL_STEPS ? 'Clean \u2713' : (step + '/' + TOTAL_STEPS + ' \u00b7 \u03c3=' + sigma);
+              }
+              if (fEl) {
+                fEl.style.width = ((step / TOTAL_STEPS) * 100) + '%';
+              }
+            }
+
+            if (step === TOTAL_STEPS) {
+              stage.classList.add('is-done');
+              if (hud) hud.classList.add('is-done');
+              if (txtEl) txtEl.textContent = 'Fresh!';
+              var endId = setTimeout(function () {
+                if (activeRunId !== runId) return;
+                finish();
+              }, 680);
+              timers.push(endId);
+            }
+          }, step * STEP_MS);
+          timers.push(tId);
+        })(s);
+      }
     }
 
-    btn.addEventListener('click', runDenoise);
+    btn.addEventListener('click', runSampling);
+    stage.addEventListener('click', runSampling);
+    stage.setAttribute('title', 'Click to denoise me');
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', initFourStepDenoise);
+    document.addEventListener('DOMContentLoaded', initPhotoDenoise);
   } else {
-    initFourStepDenoise();
+    initPhotoDenoise();
   }
 })();

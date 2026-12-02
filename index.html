@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=8">
+  <link rel="stylesheet" href="assets/css/style.css?v=9">
   <script>  /* set theme before paint to avoid flash */
     (function(){var t=localStorage.getItem('theme')||((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light');document.documentElement.setAttribute('data-theme',t);})();
   </script>
@@ -46,7 +46,11 @@
     <canvas id="flow-bg" class="flow-bg" aria-hidden="true"></canvas>
     <div class="wrap hero-wrap">
       <header id="top" class="intro">
-        <img class="intro-photo" src="images/photo.jpg?v=8" alt="Tong Zhao">
+        <div class="photo-stage" id="photo-stage">
+          <img class="intro-photo" src="images/photo.jpg?v=8" alt="Tong Zhao">
+          <canvas id="photo-denoise" class="photo-denoise" aria-hidden="true"></canvas>
+          <div id="photo-hud" class="photo-hud" aria-hidden="true"></div>
+        </div>
         <div class="intro-text">
           <h1 class="name">Tong Zhao<span class="cn serif">赵桐</span></h1>
           <p class="affil">Ph.D. Student,
@@ -70,9 +74,9 @@
               <svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.372 0 0 5.372 0 12s5.372 12 12 12 12-5.372 12-12S18.628 0 12 0zM7.369 4.378c.525 0 .947.431.947.947s-.422.947-.947.947a.95.95 0 0 1-.947-.947c0-.525.422-.947.947-.947zm-.722 3.038h1.444v10.041H6.647V7.416zm3.562 0h3.9c3.712 0 5.344 2.653 5.344 5.025 0 2.578-2.016 5.025-5.325 5.025h-3.919V7.416zm1.444 1.303v7.444h2.297c3.272 0 4.022-2.484 4.022-3.722 0-2.016-1.284-3.722-4.097-3.722h-2.222z"/></svg>
               ORCID
             </a>
-            <button id="denoise-btn" class="denoise-pill" type="button" title="Run a 4-step diffusion denoising pass">
+            <button id="denoise-btn" class="denoise-pill" type="button" title="Sample my portrait from Gaussian noise in 10 steps">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.9 2.1L22 19l-2.1.9L19 22l-.9-2.1L16 19l2.1-.9L19 16z"/></svg>
-              4-Step Denoise
+              <span class="dp-txt">Denoise me</span>
             </button>
           </nav>
         </div>
@@ -145,7 +149,7 @@
         <div class="pub-body">
           <h3 class="pub-title"><a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener">eDMD: Endpoint Distribution Matching for Few-Step Diffusion Distillation</a></h3>
           <p class="pub-authors"><strong>Tong Zhao</strong>, Xianfang Zeng, Yucheng Han, Ruoyu Wang, Mingkun Lei, Gang Yu, Chi Zhang</p>
-          <p class="pub-tldr">Aligns multi-step distribution matching strictly with the student's final output rather than entangled intermediate states, paired with multi-step teacher supervision — consistently advancing 4-step distillation across SD3-Medium, FLUX.2-klein, and Qwen-Image-2.1.</p>
+          <p class="pub-tldr">Aligns multi-step distribution matching strictly with the student's final output rather than entangled intermediate states, paired with multi-step teacher supervision and calibrated query densities for cleaner few-step distillation.</p>
           <p class="pub-links">
             <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>arXiv</a>
             <a href="https://github.com/Westlake-AGI-Lab/eDMD" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.37.5 0 5.78 0 12.29c0 5.21 3.44 9.63 8.21 11.19.6.11.82-.25.82-.57 0-.28-.01-1.02-.02-2-3.34.71-4.04-1.58-4.04-1.58-.55-1.37-1.34-1.74-1.34-1.74-1.09-.73.08-.72.08-.72 1.2.08 1.84 1.21 1.84 1.21 1.07 1.8 2.81 1.28 3.5.98.11-.76.42-1.28.76-1.57-2.67-.3-5.47-1.31-5.47-5.83 0-1.29.47-2.34 1.24-3.17-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.21a11.5 11.5 0 0 1 6 0c2.28-1.53 3.29-1.21 3.29-1.21.66 1.65.24 2.87.12 3.17.77.83 1.23 1.88 1.23 3.17 0 4.53-2.81 5.53-5.49 5.82.43.37.81 1.1.81 2.22 0 1.6-.01 2.89-.01 3.28 0 .32.21.69.83.57C20.57 21.91 24 17.5 24 12.29 24 5.78 18.63.5 12 .5z"/></svg>Code</a>
@@ -451,6 +455,6 @@
     refreshScrollFades();
   </script>
   <script src="assets/js/flow-bg.js?v=1" defer></script>
-  <script src="assets/js/denoise.js?v=1" defer></script>
+  <script src="assets/js/denoise.js?v=2" defer></script>
 </body>
 </html>
