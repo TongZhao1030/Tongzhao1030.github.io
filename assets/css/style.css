@@ -519,3 +519,40 @@ a.m:hover { filter: brightness(1.06); text-decoration: none; }
   #publications h2.section-title { flex-wrap: wrap; row-gap: 8px; }
   .pub-note { margin-left: 0; }
 }
+
+/* ---------- optional: flow / ODE trajectory header backdrop ---------- */
+.hero-band {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+.hero-band::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 1;
+  background:
+    linear-gradient(to bottom, var(--bg) 0%, rgba(255,255,255,0) 14%, rgba(255,255,255,0) 76%, var(--bg) 100%),
+    radial-gradient(ellipse 68% 92% at 50% 48%, rgba(255,255,255,.68) 0%, rgba(255,255,255,.22) 60%, rgba(255,255,255,0) 100%);
+}
+[data-theme="dark"] .hero-band::after {
+  background:
+    linear-gradient(to bottom, var(--bg) 0%, rgba(20,24,29,0) 14%, rgba(20,24,29,0) 76%, var(--bg) 100%),
+    radial-gradient(ellipse 68% 92% at 50% 48%, rgba(20,24,29,.62) 0%, rgba(20,24,29,.18) 60%, rgba(20,24,29,0) 100%);
+}
+.flow-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  z-index: 0;
+}
+.hero-wrap {
+  position: relative;
+  z-index: 2;
+  padding-bottom: 24px;
+}
+.main-wrap > section:first-child { margin-top: 22px; }
