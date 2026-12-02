@@ -18,7 +18,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="assets/css/style.css?v=4">
+  <link rel="stylesheet" href="assets/css/style.css?v=5">
   <script>  /* set theme before paint to avoid flash */
     (function(){var t=localStorage.getItem('theme')||((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light');document.documentElement.setAttribute('data-theme',t);})();
   </script>
@@ -122,13 +122,7 @@
 
     <!-- ============ Publications ============ -->
     <section id="publications">
-      <h2 class="section-title">
-        <span class="ico">📝</span> Publications<span class="pub-note"><span class="eq">*</span> denotes equal contribution.</span>
-        <span class="pub-switch" role="tablist" aria-label="Filter publications">
-          <button type="button" class="pub-tab is-active" data-pub-mode="selected" role="tab" aria-selected="true">Selected</button>
-          <button type="button" class="pub-tab" data-pub-mode="all" role="tab" aria-selected="false">All</button>
-        </span>
-      </h2>
+      <h2 class="section-title"><span class="ico">📝</span> Publications<span class="pub-note"><span class="eq">*</span> denotes equal contribution.</span></h2>
 
       <div class="scroll-wrap pub-scroll-wrap">
         <div class="scroll-area pub-scroll">
@@ -142,7 +136,7 @@
         <div class="pub-body">
           <h3 class="pub-title"><a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener">eDMD: Endpoint Distribution Matching for Few-Step Diffusion Distillation</a></h3>
           <p class="pub-authors"><strong>Tong Zhao</strong>, Xianfang Zeng, Yucheng Han, Ruoyu Wang, Mingkun Lei, Gang Yu, Chi Zhang</p>
-          <p class="pub-tldr">Trains a single shared fake score model exclusively on the student's final delivered outputs and pairs it with a precise multi-step teacher, eliminating intermediate-distribution mismatch for 4-step diffusion distillation.</p>
+          <p class="pub-tldr">Aligns multi-step distribution matching strictly with the student's final output rather than entangled intermediate states, paired with multi-step teacher supervision — consistently advancing 4-step distillation across SD3-Medium, FLUX.2-klein, and Qwen-Image-2.1.</p>
           <p class="pub-links">
             <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>arXiv</a>
             <a href="https://github.com/Westlake-AGI-Lab/eDMD" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5C5.37.5 0 5.78 0 12.29c0 5.21 3.44 9.63 8.21 11.19.6.11.82-.25.82-.57 0-.28-.01-1.02-.02-2-3.34.71-4.04-1.58-4.04-1.58-.55-1.37-1.34-1.74-1.34-1.74-1.09-.73.08-.72.08-.72 1.2.08 1.84 1.21 1.84 1.21 1.07 1.8 2.81 1.28 3.5.98.11-.76.42-1.28.76-1.57-2.67-.3-5.47-1.31-5.47-5.83 0-1.29.47-2.34 1.24-3.17-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.21a11.5 11.5 0 0 1 6 0c2.28-1.53 3.29-1.21 3.29-1.21.66 1.65.24 2.87.12 3.17.77.83 1.23 1.88 1.23 3.17 0 4.53-2.81 5.53-5.49 5.82.43.37.81 1.1.81 2.22 0 1.6-.01 2.89-.01 3.28 0 .32.21.69.83.57C20.57 21.91 24 17.5 24 12.29 24 5.78 18.63.5 12 .5z"/></svg>Code</a>
@@ -238,7 +232,7 @@
       </article>
 
       <!-- 7 · WorldForge -->
-      <article class="pub is-hidden" data-extra>
+      <article class="pub">
         <div class="pub-thumb">
           <a href="https://worldforge-agi.github.io/" target="_blank" rel="noopener"><img src="images/papers/worldforge.jpg" alt="WorldForge teaser" loading="lazy"></a>
           <div class="venue-tag"><span class="badge badge-cvpr">CVPR 2026</span><span class="badge badge-hl">Highlight</span></div>
@@ -256,7 +250,7 @@
       </article>
 
       <!-- 8 · SGG -->
-      <article class="pub is-hidden" data-extra>
+      <article class="pub">
         <div class="pub-thumb">
           <a href="https://arxiv.org/abs/2603.20584" target="_blank" rel="noopener"><img src="images/papers/sgg.png" alt="Segmented guidance teaser" loading="lazy"></a>
           <div class="venue-tag"><span class="badge badge-cvpr">CVPR 2026</span></div>
@@ -273,7 +267,7 @@
       </article>
 
       <!-- 9 · Fast3Dcache -->
-      <article class="pub is-hidden" data-extra>
+      <article class="pub">
         <div class="pub-thumb">
           <a href="https://fast3dcache-agi.github.io/" target="_blank" rel="noopener"><img src="images/papers/fast3dcache.png" alt="Fast3Dcache teaser" loading="lazy"></a>
           <div class="venue-tag"><span class="badge badge-cvpr">CVPR 2026</span></div>
@@ -291,7 +285,7 @@
       </article>
 
       <!-- 10 · Linearity in Deng entropy -->
-      <article class="pub is-hidden" data-extra>
+      <article class="pub">
         <div class="pub-thumb">
           <a href="https://www.sciencedirect.com/science/article/pii/S0960077923012900" target="_blank" rel="noopener"><img src="images/papers/entropy.jpg" alt="Linearity in Deng entropy" loading="lazy"></a>
           <div class="venue-tag"><span class="badge badge-journal">JCR Q1</span></div>
@@ -308,7 +302,7 @@
       </article>
 
       <!-- 11 · Information fractal dimension of RPS -->
-      <article class="pub is-hidden" data-extra>
+      <article class="pub">
         <div class="pub-thumb">
           <a href="https://www.sciencedirect.com/science/article/pii/S0960077923007841" target="_blank" rel="noopener"><img src="images/papers/rps.jpg" alt="Information fractal dimension of Random Permutation Set" loading="lazy"></a>
           <div class="venue-tag"><span class="badge badge-journal">JCR Q1</span></div>
@@ -325,7 +319,7 @@
       </article>
 
       <!-- 12 · FunReason-MT -->
-      <article class="pub is-hidden" data-extra>
+      <article class="pub">
         <div class="pub-thumb">
           <a href="https://arxiv.org/abs/2510.24645" target="_blank" rel="noopener"><img src="images/papers/funreason.png" alt="FunReason-MT pipeline" loading="lazy"></a>
           <div class="venue-tag"><span class="badge badge-arxiv">Tech Report</span></div>
@@ -342,7 +336,7 @@
       </article>
 
       <!-- 13 · HardGen -->
-      <article class="pub is-hidden" data-extra>
+      <article class="pub">
         <div class="pub-thumb">
           <a href="https://aclanthology.org/2026.emnlp-main.285/" target="_blank" rel="noopener"><img src="images/papers/failure2mastery.png" alt="HardGen framework" loading="lazy"></a>
           <div class="venue-tag"><span class="badge badge-emnlp">EMNLP 2026</span></div>
@@ -447,29 +441,6 @@
     window.addEventListener('resize', refreshScrollFades);
     window.addEventListener('load', refreshScrollFades);
     refreshScrollFades();
-
-    /* selected / all publications segmented switch */
-    (function(){
-      var tabs = document.querySelectorAll('.pub-tab');
-      var scrollArea = document.querySelector('.pub-scroll');
-      if (!tabs.length) return;
-      tabs.forEach(function(tab){
-        tab.addEventListener('click', function(){
-          var mode = tab.getAttribute('data-pub-mode');
-          var showAll = (mode === 'all');
-          tabs.forEach(function(t){
-            var active = (t === tab);
-            t.classList.toggle('is-active', active);
-            t.setAttribute('aria-selected', active ? 'true' : 'false');
-          });
-          document.querySelectorAll('#publications .pub[data-extra]').forEach(function(p){
-            p.classList.toggle('is-hidden', !showAll);
-          });
-          if (!showAll && scrollArea) scrollArea.scrollTop = 0;
-          refreshScrollFades();
-        });
-      });
-    })();
   </script>
 </body>
 </html>

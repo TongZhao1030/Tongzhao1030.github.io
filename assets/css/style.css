@@ -475,45 +475,6 @@ a.m:hover { filter: brightness(1.06); text-decoration: none; }
 .news-scroll { max-height: 235px; }
 .pub-scroll  { max-height: 760px; }
 
-/* ---------- selected / all publications segmented switch ---------- */
-.pub.is-hidden { display: none; }
-.pub-switch {
-  margin-left: auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2.5px;
-  background: var(--card);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-}
-.pub-tab {
-  border: none;
-  background: transparent;
-  color: var(--muted);
-  font-family: inherit;
-  font-size: .78rem;
-  font-weight: 500;
-  line-height: 1;
-  padding: 5px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: color .15s ease, background .15s ease, box-shadow .15s ease;
-}
-.pub-tab:hover { color: var(--text); }
-.pub-tab.is-active {
-  background: var(--bg);
-  color: var(--accent);
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0,0,0,.09);
-}
-[data-theme="dark"] .pub-tab.is-active {
-  background: #252c35;
-  color: var(--accent);
-  box-shadow: 0 1px 3px rgba(0,0,0,.35);
-}
-
 /* ---------- academic service ---------- */
 .svc { list-style: none; margin: 0; padding: 0; }
 .svc li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 0; border-bottom: 1px dashed var(--border); font-size: .96rem; }
