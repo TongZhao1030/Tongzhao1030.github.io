@@ -1,0 +1,648 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>There’s a Damped Oscillator Hiding Inside DMD · Tong Zhao</title>
+  <meta name="description" content="Research notes on few-step diffusion distillation (DMD): eliminating the lagging fake turns the student–fake loop into a damped spring oscillator. Includes three interactive demos.">
+  <meta name="author" content="Tong Zhao">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="There’s a Damped Oscillator Hiding Inside DMD">
+  <meta property="og:description" content="Guiding forces, brakes, overshoot, and staircases in few-step diffusion distillation — with three interactive sandboxes.">
+  <meta property="og:image" content="https://tongzhao1030.github.io/posts/dmd-oscillator/img/fig4_engine_brake_en.webp">
+  <link rel="icon" type="image/png" href="../../images/logos/westlake.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="../../assets/css/style.css?v=4">
+  <link rel="stylesheet" href="post.css?v=3">
+  <link rel="alternate" hreflang="en" href="index.html">
+  <link rel="alternate" hreflang="zh-CN" href="zh.html">
+  <script>
+    (function(){var t=localStorage.getItem('theme')||((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light');document.documentElement.setAttribute('data-theme',t);})();
+  </script>
+</head>
+<body class="post" id="top">
+  <div class="progress" id="progress"></div>
+
+  <nav class="topnav">
+    <div class="topnav-inner">
+      <a class="nav-name" href="../../index.html#top">Tong Zhao</a>
+      <div class="nav-links">
+        <a href="../../index.html#about">About</a>
+        <a href="../../index.html#publications">Publications</a>
+        <a href="../../blog.html" style="color:var(--accent)">Blog</a>
+        <a class="lang-toggle" href="zh.html" data-lang-switch title="切换到中文">中文</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle light/dark theme" title="Toggle theme">🌙</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="wrap">
+  <article class="article">
+
+    <!-- ================= HERO ================= -->
+    <header class="post-hero">
+      <div class="post-kicker">Research Notes · Diffusion Distillation</div>
+      <h1 class="post-title">There’s a Damped Oscillator Hiding Inside DMD</h1>
+      <p class="post-sub">“Guiding forces” and “brakes” in few-step diffusion distillation: the student and the fake chase each other around, and when you simplify the math, it’s literally a damped spring. Comes with three live toys you can play with.</p>
+      <div class="post-meta">
+        <span>Tong Zhao</span><span>·</span><span>Dec 2026</span><span>·</span><span>~15 min read</span>
+        <span class="tag">DMD</span><span class="tag">Few-Step Distillation</span><span class="tag">Training Dynamics</span>
+        <a class="lang-pill" href="zh.html" data-lang-switch>🌐 阅读中文版</a>
+      </div>
+    </header>
+
+    <p style="color:var(--muted);font-size:.98rem;margin:18px 0 4px;">Some intuition-first notes on DMD training dynamics, put together while working on <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><b>eDMD</b></a>. Rather than theorems and benchmark tables, I just want to share the physical picture — a damped spring oscillator — that makes the student–fake loop easy to think about, along with three small interactive sandboxes you can play with in the browser.</p>
+
+    <div class="tldr">
+      <h4>TL;DR</h4>
+      <ul>
+        <li>In DMD, the <span class="c-s">student</span> moves along “teacher’s answer − <span class="c-f">fake</span>’s answer,” while the <span class="c-f">fake</span> constantly chases the student’s current distribution. <b>Eliminate the fake, and you get a damped harmonic oscillator.</b></li>
+        <li><b>Spring stiffness</b> comes from the fake tracking the student, <b>damping</b> comes from the fake’s lag, and the fake’s <b>initialization</b> only sets initial velocity — never the final resting point.</li>
+        <li>That’s why fixed “<span class="c-e">engines</span>” like CFG can’t stop on their own and need a tracking “<span class="c-b">brake</span>.” Crucially, the brake is <b>the fake moving</b>, not the DM loss term by itself.</li>
+        <li>Staircase jumps, overshooting and swinging back, and why <i>fres</i> can destabilize training all pop right out of this toy. Still, a toy is a toy — Section 09 lays out where you shouldn’t take it literally.</li>
+      </ul>
+    </div>
+
+    <details class="toc" open>
+      <summary>Contents</summary>
+      <ol>
+        <li><a href="#s1">A 30-second DMD refresher</a></li>
+        <li><a href="#s2">The force is “constructed”</a></li>
+        <li><a href="#s3">Two lines of algebra → a spring</a></li>
+        <li><a href="#s4">An engine needs a brake</a></li>
+        <li><a href="#s5">The triangle: where the fake starts</a></li>
+        <li><a href="#s6">The staircase: strong–weak pairs</a></li>
+        <li><a href="#s7">fres: pushing away from a “bad self”</a></li>
+        <li><a href="#s8">Going deeper (optional math)</a></li>
+        <li><a href="#s9">Where this toy breaks down</a></li>
+        <li><a href="#s10">What should the brake actually see?</a></li>
+      </ol>
+    </details>
+
+    <!-- ================= 1 ================= -->
+    <h2 id="s1"><span class="num">01</span>A 30-second DMD refresher</h2>
+
+    <p>DMD (Distribution Matching Distillation) distills a slow multi-step diffusion model into a 1-to-4-step student. There are three players on the board:</p>
+
+    <div class="roles">
+      <div class="role" style="--rc: var(--text)">
+        <div class="emo">🧑‍🏫</div>
+        <h4>Teacher <span style="font-weight:400;color:var(--faint)">T</span></h4>
+        <p>The original multi-step diffusion model, frozen throughout. It knows what good images look like.</p>
+      </div>
+      <div class="role" style="--rc: var(--c-student)">
+        <div class="emo">🎓</div>
+        <h4 class="c-s">Student <span style="font-weight:400;color:var(--faint)">G</span></h4>
+        <p>The few-step generator we are actually training.</p>
+      </div>
+      <div class="role" style="--rc: var(--c-fake)">
+        <div class="emo">🪞</div>
+        <h4 class="c-f">Fake <span style="font-weight:400;color:var(--faint)">F</span></h4>
+        <p>Another diffusion model (the critic) continuously trained to fit the student’s <em>current</em> outputs. Usually initialized from the teacher.</p>
+      </div>
+    </div>
+
+    <p>Each step, the student generates an image, we add fresh noise to it, and we ask both the teacher and the fake: “what clean image do you think this came from?” The student updates along the difference between their answers:</p>
+
+    <div class="eq">$$\text{student update} \;\propto\; \underbrace{T}_{\text{where good images live}} \;-\; \underbrace{F}_{\text{where you are right now}}$$</div>
+
+    <p>When CFG is on, the teacher’s answer becomes \(T^w = T_c + (w-1)(T_c - T_u)\). D-DMD splits this difference into two pieces:</p>
+
+    <div class="eq">$$T^w - F \;=\; \underbrace{(T_c - F)}_{\textbf{DM}\text{: distribution matching}} \;+\; \underbrace{(w-1)(T_c - T_u)}_{\textbf{CA}\text{: CFG augmentation}}$$</div>
+
+    <p>Their punchline: <b>CA is the engine, and DM is the regularizer.</b></p>
+
+    <p>What got me obsessing over this was a puzzling pattern in our experiments: our 4-step student didn’t just match the teacher — its preference score <b>beat the teacher at every CFG scale we tried</b>, and kept climbing even after surpassing it. No extra data, no reward model, no discriminator. So where does this “force to keep getting better” come from? Who is pushing, and who is stopping it?</p>
+
+    <p>Viewed through a dynamics lens, the whole loop looks uncannily like high-school physics.</p>
+
+    <!-- ================= 2 ================= -->
+    <h2 id="s2"><span class="num">02</span>First observation: the force is “constructed”</h2>
+
+    <p>Start with the simplest case: no CFG (cfg = 1), so the update is just \(T_c - F\).</p>
+
+    <p>Notice one easy-to-miss detail: the fake is <b>initialized from the teacher</b> (zero-init LoRA). So at step 0, \(F = T_c\) and <b>the push is literally zero</b>. Nothing is moving the student yet.</p>
+
+    <p>Where does the push come from? As the fake trains on the student’s blurry early outputs, it first degrades from “good” (teacher) toward “bad” (student). Only once the fake moves away from the teacher to chase the student does \(T - F\) wake up and start pulling the student toward the teacher.</p>
+
+    <div class="big-quote">The guiding force isn’t sitting there waiting at step 0. It gets constructed as the fake “turns bad.”</div>
+
+    <p>Splitting the actual force makes this crystal clear. Let \(F_q\) be an idealized fake that tracks the student instantaneously, and \(F_t\) be the actual lagging fake:</p>
+
+    <div class="eq">$$T - F_t \;=\; \underbrace{(T - F_q)}_{\text{ideal pull}} \;+\; \underbrace{(F_q - F_t)}_{\text{construction residual (fake lag)}}$$</div>
+
+    <p>At step 0 those two terms cancel out completely. Even better: in a linear-tracking toy, the fake is simply an exponential moving average (EMA) of the student’s past positions. That means the construction residual is <b>“current student − past student”</b> — and at first order, that acts just like <b>momentum</b>.</p>
+
+    <figure class="fig">
+      <img src="img/fig1_force_constructed_en.webp" alt="Fig 1: The force is constructed" loading="lazy">
+      <figcaption><b>Fig 1 | The force is constructed (1-D exact Gaussian toy, cfg 1).</b> (a) Fake leaves the teacher to chase the student before the student starts moving; (b) initial force is 0, and a slower fake builds force later; (c) actual force = ideal pull + lag residual; (d) eliminating F yields a damped oscillator, which we’ll derive next.</figcaption>
+    </figure>
+
+    <!-- ================= 3 ================= -->
+    <h2 id="s3"><span class="num">03</span>Two lines of algebra → a damped spring</h2>
+
+    <p>Let’s write down the simplest possible toy: every distribution is an isotropic Gaussian with the same variance, so we only track means. Let \(m\) be the student mean, \(f\) be the fake mean, and \(G\) be the teacher’s target mean (just the conditional teacher at cfg = 1, or the guided target with CFG). Then the two DMD updates are exact:</p>
+
+    <div class="eq-card">
+      $$\dot m = \eta\,(G - f) \qquad\qquad \dot f = \kappa\,(m - f)$$
+      <div class="eq-label">student moves along “target − fake”; fake chases student at rate κ</div>
+    </div>
+
+    <p>Solve the first equation for \(f = G - \dot m/\eta\), differentiate, and plug into the second:</p>
+
+    <div class="eq-card" style="border-color: var(--accent);">
+      $$\ddot m \;+\; \kappa\,\dot m \;+\; \eta\kappa\,(m - G) \;=\; 0$$
+      <div class="eq-label">student + lagging fake ＝ a damped spring oscillator</div>
+    </div>
+
+    <p>If ODEs make your eyes glaze over, just picture this: <b>the target \(G\) is the finish line, and the fake is a shadow trailing behind the student.</b> When the shadow lags behind (small \(\kappa\)), the student crosses the finish line while its shadow is still way back — so the “target − shadow” pull hasn’t turned off yet! Momentum carries the student past the line, until the shadow catches up and yanks it back. That back-and-forth is underdamped oscillation.</p>
+
+    <p>Every term in the classic damped oscillator maps 1-to-1 onto DMD:</p>
+
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Spring oscillator</th><th>What it is in DMD</th></tr></thead>
+        <tbody>
+          <tr><td>Equilibrium \(G\)</td><td>The teacher’s answer (shifted by CFG when guidance is on)</td></tr>
+          <tr><td>Spring stiffness \(\eta\kappa\)</td><td>The “leverage” from <b>fake tracking the student</b>. Freeze the fake, and the spring disappears</td></tr>
+          <tr><td>Damping \(\kappa\)</td><td>Fake’s tracking rate. Slow fake = lag = underdamped ringing</td></tr>
+          <tr><td>Damping ratio \(\zeta = \tfrac12\sqrt{\kappa/\eta}\)</td><td>How fast the fake moves relative to the student</td></tr>
+          <tr><td>Initial velocity \(\dot m(0) = \eta\,(G - F_0)\)</td><td>Where the fake starts. <b>Sets how you launch, never where you land</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>So for \(\kappa/\eta \lt 4\) the loop is underdamped (overshoot and ringing); \(\kappa/\eta = 4\) is critical damping; above that it’s overdamped and creeps in slowly. (Careful: \(\kappa/\eta\) is the <em>effective</em> tracking speed ratio, <b>not</b> literally the fake:student step ratio in your training script.)</p>
+
+    <p>Easier to feel than to read — try dragging the sliders below:</p>
+
+    <!-- ===== Widget 1 ===== -->
+    <div class="widget" data-widget="osc1d">
+      <div class="widget-head">
+        <div class="widget-title"><span class="badge-live">LIVE</span>Oscillator Sandbox</div>
+        <div class="widget-hint">Pick a preset first, then tweak the sliders</div>
+      </div>
+      <div class="presets">
+        <button class="preset-btn" data-preset="construct">① Constructed force (cfg 1)</button>
+        <button class="preset-btn" data-preset="critical">② Critical damping</button>
+        <button class="preset-btn" data-preset="engine">③ CFG on: engine + brake</button>
+        <button class="preset-btn" data-preset="slow">④ Slow fake</button>
+        <button class="preset-btn" data-preset="frozen">⑤ Frozen fake</button>
+        <button class="preset-btn" data-preset="fres">⑥ Too much fres</button>
+      </div>
+      <canvas class="cv-track" aria-label="1-D track showing student, fake, target, and force arrows"></canvas>
+      <div class="legend" style="margin:6px 2px 10px">
+        <span><i class="dot" style="background:var(--c-student)"></i>student m</span>
+        <span><i class="ring" style="color:var(--c-fake)"></i>fake f</span>
+        <span><i style="background:var(--c-target)"></i>target G</span>
+        <span class="leg-engine"><i style="background:var(--c-engine)"></i>engine (CA)</span>
+        <span><i style="background:var(--c-brake)"></i>brake / DM (T<sub>c</sub> − F)</span>
+        <span class="leg-fres"><i style="background:var(--c-pink)"></i>fres</span>
+        <span class="leg-ideal"><i class="dash" style="color:var(--c-ideal)"></i>ideal fake (F ≡ m)</span>
+      </div>
+      <div class="w-grid">
+        <div class="w-col">
+          <canvas class="cv-pos"></canvas>
+          <canvas class="cv-force"></canvas>
+          <div class="playbar"><button class="w-btn btn-play">❚❚ Pause</button><input type="range" class="in-step" min="0" max="600" value="0"><span class="stepnum">step 0</span></div>
+        </div>
+        <div class="w-col">
+          <div class="ctrls">
+            <div class="ctrl-row"><div class="lab"><span>Relative fake speed κ/η</span><span class="val val-r">1.00</span></div><input type="range" class="in-r" min="-1" max="1.3" step="0.01" value="0"></div>
+            <div class="ctrl-row"><div class="lab"><span>fres strength γ</span><span class="val val-gamma">0.00</span></div><input type="range" class="in-gamma" min="0" max="2" step="0.05" value="0"></div>
+            <div class="ctrl-row"><span>Scenario</span><div class="seg"><button data-scen="cfg1">cfg 1 (target = teacher)</button><button data-scen="ca">CFG on (shifted target)</button></div></div>
+            <div class="ctrl-row"><span>Fake initialization</span><div class="seg"><button data-start="teacher">teacher</button><button data-start="target">target G</button><button data-start="student">student</button></div></div>
+            <div class="checks"><label><input type="checkbox" class="in-frozen">Freeze fake (κ = 0)</label><label><input type="checkbox" class="in-ideal" checked>Show ideal fake</label></div>
+          </div>
+          <div class="readout">
+            <div class="stat">Damping ζ<b class="ro-zeta">0.50</b></div>
+            <div class="stat">Settle &lt; 1%<b class="ro-settle">—</b></div>
+            <div class="stat">Ideal fake<b class="ro-ideal">—</b></div>
+            <div class="stat">Overshoot<b class="ro-over">—</b></div>
+          </div>
+          <div class="verdict">…</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <span class="ct">💡 A counterintuitive perk: a lagging fake is actually faster</span>
+      <p>Click preset ② (κ/η = 4, critical damping) and watch the dashed gray “ideal fake” (an oracle critic always equal to the student). In the original toy, the critically damped lagging fake settles within 1% in <b>70 steps</b>, while the perfect ideal fake takes <b>90 steps</b>. Why? Because lag is momentum. Give it too much momentum (preset ④), of course, and you overshoot.</p>
+    </div>
+
+    <p>Put another way, the fake isn’t just a passive ruler measuring the student from the outside — its own tracking dynamics literally become part of the student’s optimizer. A little lag gives you momentum for free; too much lag turns it into ringing.</p>
+
+    <!-- ================= 4 ================= -->
+    <h2 id="s4"><span class="num">04</span>An engine needs a brake</h2>
+
+    <p>Now turn on CFG. In this equal-variance toy, the CA term \((w-1)(T_c - T_u)\) is a <b>constant push</b> — same magnitude no matter where the student is. It has no built-in way to know when to stop.</p>
+
+    <p>What stops the student is the DM term \(T_c - F\): as CA pushes the student away from the teacher, the fake follows along, so DM grows backward until it exactly balances CA at \(G\). Notice it’s a <b>balance</b>, not both terms vanishing — the engine is still roaring, and the brake is pushing equally hard the other way.</p>
+
+    <figure class="fig">
+      <img src="img/fig4_engine_brake_en.webp" alt="Fig 4: An engine needs a brake" loading="lazy">
+      <figcaption><b>Fig 4 | An engine needs a brake.</b> (a) Turning on CA from the DM plateau: CA alone, or CA + DM with a frozen fake (dashed pink), both run away linearly; a slow fake (κ/η = 0.25) overshoots to 2.2× the target before swinging back. (b) Engine stays constant while the brake ramps up to match it. (c) Phase portrait: only a tracking brake spirals into a fixed point.</figcaption>
+    </figure>
+
+    <h3>The key line: the brake isn’t the DM term — it’s the fake moving</h3>
+
+    <p>Look closely at the dashed pink curve in Fig 4: <b>the DM term is still in the loss, we only froze the fake, and the student runs away identically.</b> Behind this is a one-line identity. Because the fake starts at the teacher (\(F_0 = T_c\)):</p>
+
+    <div class="eq">$$\text{DM} \;=\; T_c - F \;=\; -\,(F - F_0)$$</div>
+
+    <p>DM is literally just “how far the fake has moved from initialization.” Freeze the fake and DM is identically zero — “CA + DM” and “CA only” are <b>bit-for-bit identical</b>. So in the classic ablation where “CA alone collapses and adding DM stabilizes it,” everything DM contributes is <b>letting the fake move</b>.</p>
+
+    <p>To be fair, D-DMD wasn’t wrong here: their observer experiment explicitly showed that the fake learns the student’s failure modes and DM cancels them out — they just called that a “regularizer.” I find it much clearer to call it what it is in control theory: <b>the sensor in a feedback loop</b>.</p>
+
+    <p>A 2-D particle toy makes this jump off the screen — same guiding force, just swapping out the brake:</p>
+
+    <figure class="fig wide">
+      <img src="img/fb_force_brake.webp" alt="Same force, three brakes (2-D toy)" loading="lazy">
+      <figcaption><b>Same force, three brakes (2-D Gaussian-mixture toy, 3 classes × 2 lobes each).</b> (a) Top row: no tracking (CA only ≡ frozen fake), particles fly off the map; middle row: lagging fake overshoots and loses the inner lobes; bottom row: tracking fake lands cleanly on the teacher’s own guided sampler. (b) How far the brake lags behind. (c) A strong conditional teacher already peaks at w = 1 (DM only); only a weak conditional teacher needs w ≈ 2. Whether “CA is the engine” is a property of the teacher.</figcaption>
+    </figure>
+
+    <h3>Put it in control-theory language</h3>
+
+    <p>Line everything up, and the entire DMD family is a textbook <b>closed-loop controller</b>:</p>
+
+    <div class="diagram">
+      <svg viewBox="0 0 720 230" role="img" aria-label="DMD as a closed-loop control system">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+        </defs>
+        <rect class="box" x="10" y="40" width="150" height="70" rx="10" style="stroke:var(--c-target)"/>
+        <text x="85" y="68" text-anchor="middle" font-size="14.5" font-weight="600" style="fill:var(--c-target)">Setpoint A</text>
+        <text x="85" y="90" text-anchor="middle" font-size="11.5" class="muted-t">answer from “better model”</text>
+        <circle cx="215" cy="75" r="18" class="box"/>
+        <text x="215" y="80" text-anchor="middle" font-size="16">Σ</text>
+        <text x="196" y="56" font-size="13" class="muted-t">+</text>
+        <text x="222" y="108" font-size="13" class="muted-t">−</text>
+        <rect class="box" x="275" y="40" width="160" height="70" rx="10" style="stroke:var(--c-student)"/>
+        <text x="355" y="68" text-anchor="middle" font-size="14.5" font-weight="600" style="fill:var(--c-student)">Student (integrator)</text>
+        <text x="355" y="90" text-anchor="middle" font-size="11.5" class="muted-t">integrates error A − F</text>
+        <rect class="box" x="520" y="40" width="190" height="70" rx="10"/>
+        <text x="615" y="68" text-anchor="middle" font-size="14.5" font-weight="600">Student output q</text>
+        <text x="615" y="90" text-anchor="middle" font-size="11.5" class="muted-t">the delivered distribution</text>
+        <rect class="box" x="275" y="150" width="160" height="66" rx="10" style="stroke:var(--c-fake)"/>
+        <text x="355" y="177" text-anchor="middle" font-size="14.5" font-weight="600" style="fill:var(--c-fake)">Fake (sensor)</text>
+        <text x="355" y="198" text-anchor="middle" font-size="11.5" class="muted-t">measures “where q is now”</text>
+        <path class="wire" d="M160,75 L195,75" marker-end="url(#ah)"/>
+        <path class="wire" d="M233,75 L273,75" marker-end="url(#ah)"/>
+        <text x="253" y="66" text-anchor="middle" font-size="11" class="muted-t">A − F</text>
+        <path class="wire" d="M435,75 L518,75" marker-end="url(#ah)"/>
+        <path class="wire" d="M615,110 L615,183 L437,183" marker-end="url(#ah)"/>
+        <path class="wire" d="M275,183 L215,183 L215,95" marker-end="url(#ah)"/>
+        <text x="225" y="150" font-size="12" class="muted-t">F</text>
+      </svg>
+    </div>
+
+    <ul>
+      <li><b class="c-t">Setpoint (guiding force)</b>: the answer A from a “better model” — a CFG-guided teacher, a strong–weak pair like PAG / autoguidance, or a few steps of teacher integration. <b>A decides where the student lands.</b></li>
+      <li><b class="c-f">Sensor (brake)</b>: the fake measures where the student currently is. <b>It decides whether the student stops at all, and how accurately.</b></li>
+    </ul>
+
+    <p>Once you read it that way, every brake failure maps straight to a standard control-theory bug:</p>
+
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>What went wrong with the brake</th><th>Control-theory name</th><th>What happens in DMD</th></tr></thead>
+        <tbody>
+          <tr><td>No sensor (frozen fake / CA only)</td><td>Open loop</td><td>Runs away linearly or collapses onto an extreme mode</td></tr>
+          <tr><td>Lagging sensor (fake too slow)</td><td>Underdamped</td><td>Overshoots and oscillates</td></tr>
+          <tr><td>Biased sensor (fake fits the wrong distribution)</td><td>Steady-state offset</td><td>Stops in the wrong place</td></tr>
+          <tr><td>Sensor measures the wrong quantity</td><td>Unobserved state</td><td>Intermediate steps have force without a brake and drift</td></tr>
+          <tr><td>Fixed-target penalty (e.g., mean/var KL)</td><td>Proportional only (no integral)</td><td>Stabilizes, but leaves steady-state error — matches D-DMD’s “stable, worse quality” finding</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>That’s also why swapping DM for a static regularizer (like pinning mean and variance back to the teacher) stabilizes training at the cost of quality: a static penalty holds you back with a fixed tether and leaves a steady-state bias, whereas a tracking fake acts as a feedback sensor — the error only vanishes once the student’s actual distribution matches the setpoint. Rows 3 and 4 of this table turned out to be the biggest lead of all (what distribution should the fake actually fit?), which we’ll come back to in the last section.</p>
+
+    <!-- ================= 5 ================= -->
+    <h2 id="s5"><span class="num">05</span>The triangle: where the fake starts bends the path</h2>
+
+    <p>Move up to 2-D and a neat geometric picture appears. Three points sit on the plane: the conditional teacher \(p_c\), the unconditional teacher \(p_u\), and the CFG target \(G = p_c + (w-1)(p_c - p_u)\). Drop the untrained student somewhere off to the side, and you get a triangle.</p>
+
+    <p>The oscillator equation tells us: <b>where the fake starts only sets the student’s initial velocity</b> \(\eta\,(G - F_0)\). So:</p>
+
+    <ul>
+      <li><b class="c-f">Fake starts at teacher (standard)</b>: initial velocity is pure CA (straight up). Since \(p_c\) isn’t on the student → target line, the student <b>swings sideways along CA first, then curves back</b>;</li>
+      <li><b class="c-t">Fake starts at target G (anchored)</b>: zero initial velocity, then accelerates straight down the line to \(G\);</li>
+      <li><b class="c-b">Fake starts at student</b>: largest initial kick aimed right at \(G\) — straight path, but maximum momentum and most overshoot.</li>
+    </ul>
+
+    <!-- ===== Widget 2 ===== -->
+    <div class="widget" data-widget="triangle">
+      <div class="widget-head">
+        <div class="widget-title"><span class="badge-live">LIVE</span>Triangle Sandbox</div>
+        <div class="widget-hint">Drag the red student start; solid = student, dotted = fake, arrows = initial velocity</div>
+      </div>
+      <div class="w-grid">
+        <div class="w-col">
+          <canvas class="cv-plane" aria-label="2-D mean plane showing student and fake trajectories"></canvas>
+          <div class="playbar"><button class="w-btn btn-play">❚❚ Pause</button><input type="range" class="in-step" min="0" max="400" value="0"><span class="stepnum">step 0</span></div>
+        </div>
+        <div class="w-col">
+          <div class="ctrls">
+            <div class="checks">
+              <label><input type="checkbox" data-show="C" checked><span class="c-f">fake at teacher</span></label>
+              <label><input type="checkbox" data-show="G" checked><span class="c-t">at target</span></label>
+              <label><input type="checkbox" data-show="S" checked><span class="c-b">at student</span></label>
+            </div>
+            <div class="ctrl-row"><div class="lab"><span>CFG scale w</span><span class="val val-w">4.0</span></div><input type="range" class="in-w" min="1" max="5" step="0.1" value="4"></div>
+            <div class="ctrl-row"><div class="lab"><span>Relative fake speed κ/η</span><span class="val val-r">1.00</span></div><input type="range" class="in-r" min="-0.7" max="1.3" step="0.01" value="0"></div>
+            <div class="ctrl-row"><span>Optimizer</span><div class="seg"><button data-opt="gd">GD</button><button data-opt="adam">Adam (β₁=0, β₂=0.95)</button><button class="w-btn btn-reset" style="margin-left:auto">Reset start</button></div></div>
+          </div>
+          <canvas class="cv-dist"></canvas>
+          <div class="tbl-wrap" style="margin:0">
+            <table class="tbl tri-table" style="font-size:.84rem">
+              <thead><tr><th></th><th class="num">Sideways</th><th class="num">First &lt;1%</th><th class="num tri-settle-th">Settle (1%)</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p>Play with it for a few seconds and three things stand out:</p>
+
+    <ul>
+      <li><b>All three paths land at the exact same fixed point.</b> Initialization is purely transient; once the fake is fast enough (κ/η ≥ 4), the gap shrinks to a handful of steps.</li>
+      <li><b>“Straighter” doesn’t mean “settles faster.”</b> Under GD, anchoring crosses 1% <em>first</em> by a wide margin — only because it rockets right past the target and swings back! Measured by actually <em>staying</em> within 1%, both take almost the same number of steps (163 vs 173 at κ/η = 1). It’s an easy metric trap: “first time within threshold” rewards overshooting.</li>
+      <li><b>Switch to Adam and the ranking can flip.</b> Because Adam normalizes step sizes by gradient magnitude, launching from zero force no longer slows you down — instead, ramping force up from zero gets amplified.</li>
+    </ul>
+
+    <figure class="fig">
+      <img src="img/fig3_triangle_en.webp" alt="Fig 3: The triangle picture" loading="lazy">
+      <figcaption><b>Fig 3 | The triangle picture (original toy, w = 4, κ/η = 1).</b> (a) GD; (b) scalar Adam; (c) misalignment from the student–target line — only the teacher-init fake stays off-line throughout the transient; (d) relative distance to target, where sharp dips followed by bounces mean overshooting, not convergence.</figcaption>
+    </figure>
+
+    <div class="callout">
+      <span class="ct">✍️ On “the fake has to sit on the line”</span>
+      <p>My first instinct was that the fake should lie on the guided-teacher-to-student line. Turns out that’s <b>sufficient, not necessary</b>: as long as \(\langle G - m,\; G - f\rangle \gt 0\), a small step along \(G - f\) still shrinks the distance to \(G\). Counterexample: \(G=(0,0),\ m=(1,0),\ f=(1,1)\) aren’t collinear, yet a step of 0.1 still cuts the distance from 1 down to ~0.906.</p>
+    </div>
+
+    <details class="deep">
+      <summary>Plot twist: DM first, then CA — should you re-anchor the fake?<span class="sub">GD and Adam give opposite answers</span></summary>
+      <div class="body">
+        <p>Following the triangle intuition, I had what felt like a super clean idea: train DM-only first to build the brake, then when switching CA on, re-anchor the fake at the guided target \(p_w\) so force ramps up smoothly from zero — built-in warmup, way more stable, right?</p>
+        <p>Under <b>GD</b>, the toy agreed wholeheartedly: max step over the first 30 steps dropped from 3.0 lr to 1.65 lr, and overshoot dropped from 0.29 to 0.16. Then we switched to <b>Adam</b> (\(\beta_1=0, \beta_2=0.95\), what we actually train with) — and the ranking completely flipped! Keeping the old fake gets a one-step 4.47× lr “kick” because Adam’s second moment is still tiny from the quiet DM plateau, then steps shrink as force decays; re-anchoring ramps force <em>up</em> from zero, which Adam amplifies into a larger overshoot (0.14 vs 0.01).</p>
+        <figure class="fig" style="margin:12px 0 8px">
+          <img src="img/fig5_reanchor_en.webp" alt="Fig 5: Two-phase DM then CA with re-anchoring" loading="lazy">
+          <figcaption><b>Fig 5 | Re-anchoring the fake at the DM → CA switch.</b> (a) Re-anchoring wins under GD; (b)(c) Adam flips the overshoot order; (d) keeping the old fake gives Adam a ~4.5× lr first-step kick.</figcaption>
+        </figure>
+      </div>
+    </details>
+
+    <!-- ================= 6 ================= -->
+    <h2 id="s6"><span class="num">06</span>The staircase: each new strong–weak pair shifts the plateau</h2>
+
+    <p>Now generalize CFG: any difference between a “stronger” and a “weaker” model call can act as a guiding force. I call these <b>strong–weak pairs</b>, and they split cleanly into two flavors:</p>
+
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>Flavor</th><th>Examples</th><th>Role in the oscillator</th></tr></thead>
+        <tbody>
+          <tr><td><b class="c-b">Tracking</b>: weak side follows student</td><td>DM (teacher vs fake), fres (student vs fake)</td><td>The brake. Vanishes or balances at the fixed point</td></tr>
+          <tr><td><b class="c-e">Fixed</b>: both weights frozen</td><td>CFG / CA (cond vs uncond), PAG (normal vs perturbed attention), PT (multi-step vs 1-step)</td><td>The engine. <b>Moves the fixed point</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>Ideally, a strong–weak score difference corresponds to a “tilted” target density:</p>
+
+    <div class="eq">$$\pi_\lambda \;\propto\; p_+\left(\frac{p_+}{p_-}\right)^{\lambda}$$</div>
+
+    <p>It boosts regions the strong model prefers over the weak one. The idea itself isn’t new — it’s right there in Autoguidance. And importantly, it <b>doesn’t conjure knowledge out of thin air</b>, nor does it guarantee those regions match human taste.</p>
+
+    <p>What the oscillator predicts is a staircase: DM-only hits a plateau; each time you turn on an informative fixed pair, the fixed point shifts, giving you a fresh step up.</p>
+
+    <figure class="fig wide">
+      <img src="img/fig2_staircase_en.webp" alt="Fig 2: The staircase" loading="lazy">
+      <figcaption><b>Fig 2 | The staircase (2-D + spread exact Gaussian toy).</b> (a) DM-only plateaus; turning on CA at 400, PAG at 800, and PT at 1200 each lifts the curve, while turning DM off (dotted red) rises briefly then crashes. (b) Each fixed pair shifts the student’s equilibrium mean. (c) An informative engine pulls the brake up alongside it; random signs don’t. (d) Temperature (spread): fres heats up, PT cools down. Caveat: the toy scorer is hand-picked to illustrate dynamics, not to prove which pairs help on real images.</figcaption>
+    </figure>
+
+    <p>The qualitative pattern carries over well in practice: turning on an informative fixed pair like CFG shifts the plateau and builds a matching brake, while zero-mean random perturbations of the same norm or resetting the fake back to the teacher do not lift the plateau. Of course, not every strong–weak pair guarantees a gain on every model — whether a new pair actually helps depends on its direction, which noise levels it queries, and how the brake interacts with it.</p>
+
+    <p>Strip away the notation, and almost every push in distillation comes from a comparison: fixed strong–weak pairs say <b>which way is better</b>, while tracking pairs say <b>when you’ve moved far enough</b>. Without the first, you stay on the old plateau; without the second, it’s hard to land cleanly on a new one.</p>
+
+    <!-- ================= 7 ================= -->
+    <h2 id="s7"><span class="num">07</span>fres: what happens if you push away from a “bad self”?</h2>
+
+    <p>Another natural hunch: if the fake is a “bad version of the student,” shouldn’t the student actively push away from it? Add a term \(\gamma\,(\hat x_0 - F)\) — call it <i>fres</i> (fake residual).</p>
+
+    <p>In the Gaussian toy, this term splits cleanly into two halves:</p>
+
+    <ul>
+      <li><b>The mean half</b> is just the construction residual (fake lag) scaled by \(\gamma\), which <b>subtracts damping</b> from the oscillator:
+        <div class="eq">$$\ddot m + (\kappa - \eta\gamma)\,\dot m + \eta\kappa\,(m - G) = 0$$</div>
+        Equilibrium and stiffness don’t budge, while damping drops from \(\kappa\) to \(\kappa - \eta\gamma\). <b>Once \(\gamma \gt \kappa/\eta\), damping goes negative and oscillations blow up.</b> (Scroll back up to the sandbox and try preset ⑥.)</li>
+      <li><b>The spread half</b> pushes each sample away from the student’s center — an <b>entropy bonus</b> that heats the distribution up, shifting the per-\(t\) fixed point to \(q_t \propto p_t^{1/(1+\gamma)}\).</li>
+    </ul>
+
+    <p>So the hunch “fake is a bad version of the student” is literally right in the Gaussian toy: fake is a <b>lagging, averaged copy of the student</b>, and pushing away from it equals <b>heating + extra momentum</b>.</p>
+
+    <figure class="fig wide">
+      <img src="img/fig6_fres_en.webp" alt="Fig 6: fres temperature and damping" loading="lazy">
+      <figcaption><b>Fig 6 | fres = heating (changes fixed point) + less damping (changes dynamics).</b> (a) Finer frequencies overheat much faster: DM only calibrates mode k at t ≲ σ<sub>k</sub>, since heavy noise hides fine detail from the teacher. (b) Heating is exponential — higher learning rates cross the teacher’s temperature proportionally faster. (c) Stability map of the mean channel: red (γ &gt; κ/η) diverges. (d) When the fake is slow, fres turns a tiny perturbation into runaway oscillation.</figcaption>
+    </figure>
+
+    <div class="callout warn">
+      <span class="ct">⚠️ Watch out for proxy metrics</span>
+      <p>Because finer spatial frequencies overheat much more aggressively than coarse layout modes, a fixed positive \(\gamma\) can make images look sharper — and bump preference scores — while quietly introducing high-frequency artifacts. The oscillator only tells you the distribution is heating up; whether heated images actually look cleaner is something you still have to inspect by eye.</p>
+    </div>
+
+    <!-- ================= 8 ================= -->
+    <h2 id="s8"><span class="num">08</span>Going deeper (for folks who like equations)</h2>
+
+    <p>Everything so far was a 1-D scalar spring. Real neural networks live in high dimensions where feedback is a matrix. Most of this section is tucked into collapsible blocks — skip straight to §09 if you want — starting with one last interactive toy I really like:</p>
+
+    <h3>Slow fake + rotated feedback = instability</h3>
+
+    <p>Consider a 2-D system where at every instant, the fake’s feedback <b>still has a positive inward pull</b> (strength \(h\)), mixed with a bit of rotation (strength \(\omega\)). With an infinitely fast fake, this is stable for <em>any</em> \(\omega\). With a finite tracking rate \(\kappa\), stability holds if and only if:</p>
+
+    <div class="eq-card">$$\kappa\, h \;\gt\; \eta\,\omega^2$$</div>
+
+    <!-- ===== Widget 3 ===== -->
+    <div class="widget" data-widget="rotation">
+      <div class="widget-head">
+        <div class="widget-title"><span class="badge-live">LIVE</span>Rotated-Feedback Stability Map</div>
+        <div class="widget-hint">Click or drag on the left map to pick (ω, κ), with η = h = 1</div>
+      </div>
+      <div class="presets">
+        <button class="preset-btn" data-rp="1,2">Fast fake: κ = 2, ω = 1</button>
+        <button class="preset-btn" data-rp="1,0.5">Slow fake: κ = 0.5, ω = 1</button>
+        <button class="preset-btn" data-rp="0,0.3">No rotation: ω = 0</button>
+      </div>
+      <div class="w-grid eq2">
+        <canvas class="cv-map" aria-label="Heatmap of max real eigenvalue over ω and κ"></canvas>
+        <canvas class="cv-traj" aria-label="2-D trajectory of student offset from equilibrium"></canvas>
+      </div>
+      <div class="readout" style="margin-top:10px">
+        <div class="stat">κ<b class="ro-k">—</b></div>
+        <div class="stat">ω<b class="ro-o">—</b></div>
+        <div class="stat">κh vs ηω²<b class="ro-l">—</b></div>
+        <div class="stat">Max Re(λ)<b class="ro-re">—</b></div>
+      </div>
+      <div class="verdict" style="margin-top:8px">…</div>
+    </div>
+
+    <p>For example at \(\eta = h = \omega = 1\): \(\kappa = 0.5\) gives max \(\mathrm{Re}(\lambda) = +0.087\) (unstable), while \(\kappa = 2\) gives \(-0.214\) (stable). Here \(\omega\) is just a toy rotation strength — we haven’t measured it in real models.</p>
+
+    <details class="deep">
+      <summary>Restoring stiffness and damping are two separate gates<span class="sub">why “train the fake faster” isn’t a cure-all</span></summary>
+      <div class="body">
+        <p>Near an equilibrium, let \(x\) be the student offset and \(z\) be the fake readout offset:</p>
+        <div class="eq">$$\dot x = \eta\,(a x - z),\qquad \dot z = \kappa\,(b x - z)$$</div>
+        <p>Here \(a\) is the teacher/guidance’s immediate response to moving the student, and \(b\) is the fake loop’s response. Eliminating \(z\) gives</p>
+        <div class="eq">$$\ddot x + (\kappa - \eta a)\,\dot x + \eta\kappa\,(b - a)\,x = 0$$</div>
+        <p>Stable if and only if</p>
+        <div class="eq">$$\underbrace{b \gt a}_{\text{positive net restoring force}} \qquad\text{and}\qquad \underbrace{\kappa \gt \eta a}_{\text{positive net damping}}$$</div>
+        <p>If \(b \le a\), training the fake faster will never fix it — <b>the restoring direction itself is wrong</b>. Only when \(b \gt a\) and \(\kappa \le \eta a\) is it purely a tracking-speed problem.</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>The free-energy view of strong–weak guidance<span class="sub">plus an easy-to-miss catch</span></summary>
+      <div class="body">
+        <p>Define the free energy</p>
+        <div class="eq">$$\mathcal F_\lambda[q] = \mathrm{KL}(q\,\Vert\,p_+) - \lambda\,\mathbb E_q R,\qquad R = \log\frac{p_+}{p_-}$$</div>
+        <p>which equals \(\mathrm{KL}(q\Vert\pi_\lambda)\) up to a constant. Under ideal probability flow \(v = s_{\pi_\lambda} - s_q\), it dissipates monotonically:</p>
+        <div class="eq">$$\frac{d\mathcal F_\lambda}{d\tau} = -\int q\,\Big\|\nabla\log\frac{q}{\pi_\lambda}\Big\|^2 dx \;\le\; 0$$</div>
+        <p>where \(-s_q\) is the dynamic distribution feedback provided by the fake.</p>
+        <p><b>The catch:</b> writing a formal target \(\pi_{\lambda,t}\) at each noise level \(t\) does <em>not</em> mean there exists a single clean distribution whose noisy marginals match all of them. Counterexample: \(p_+ = \mathcal N(0,1)\), \(p_- = \mathcal N(0,4)\), \(\lambda = 1\). Backing out the implied clean variance gives \(+0.549\) at \(t = 0.2\), but <b>\(-1.217\)</b> at \(t = 0.8\) — impossible for any distribution. Multi-noise training is always a compromise; claiming “every pair has a clean fixed point” is too strong.</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>In neural nets it’s a matrix, not a scalar spring<span class="sub">fake loss going down ≠ loop stability</span></summary>
+      <div class="body">
+        <p>Linearizing around equilibrium, student perturbation \(u\) and fake perturbation \(v\) obey</p>
+        <div class="eq">$$\begin{bmatrix}\dot u\\ \dot v\end{bmatrix} = \begin{bmatrix}\eta P_s A & -\eta P_s B\\ \kappa P_f C & -\kappa P_f H\end{bmatrix}\begin{bmatrix}u\\ v\end{bmatrix}$$</div>
+        <p>where \(B\) is how fake changes enter the student update (reading), \(C\) is how student changes enter fake training (measuring), and \(H\) is fake’s own regression Hessian. In the special case \(A = 0\) and <b>\(B = C^\top\)</b> (training and reading are transposes), a weighted quadratic energy satisfies \(\dot{\mathcal E} = -v^\top H v \le 0\). In general \(B \ne C^\top\), leaving an indefinite cross term \(v^\top(C - B^\top)u\):</p>
+        <p style="text-align:center"><b>The fake’s own loss steadily dropping does not guarantee the student–fake loop is stable.</b></p>
+        <p>That’s the math behind “the restoring force has to act along a direction compatible with what’s being measured.”</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>Discrete updates add another stability gate<span class="sub">Jury conditions</span></summary>
+      <div class="body">
+        <p>Real training steps discretely — update fake first \(f' = (1-k)f + k\,b\,x\), then student \(x' = x + \eta(a x - f')\). Stability requires all three Jury conditions:</p>
+        <div class="eq">$$\eta k(b-a) \gt 0,\qquad k - \eta a(1-k) \gt 0,\qquad 4 - 2k + \eta[(2-k)a - kb] \gt 0$$</div>
+        <p>On fres, this produces a fun nuance: updating fake first slightly <em>relaxes</em> the damping threshold from the continuous \(\gamma = k/\eta\) to \(\gamma_{\text{crit}} = k/[\eta(1-k)]\) (e.g., 1.0526 vs 1 at \(\eta = k = 0.05\)). At the same time, discrete training introduces the third <b>step-size ceiling</b> — take too big a step and you bounce apart, a failure mode the continuous ODE doesn’t see.</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>The limit of “keep getting better”<span class="sub">repeating the same pair</span></summary>
+      <div class="body">
+        <p>If stage 2 uses the frozen stage-1 student \(q_0\) as its reference and repeats the same strong–weak pair, the ideal target becomes \(q_0 (p_+/p_-)^\lambda\); repeat \(n\) times and you just get \(q_0 (p_+/p_-)^{n\lambda}\). That only cranks up the same tilt — <b>it doesn’t keep discovering new capabilities forever</b>. Multiple pairs commute in the fully converged ideal limit, yet finite training vector fields generally don’t commute, which is why ordering matters in practice even though theory can’t predict which order looks best.</p>
+      </div>
+    </details>
+
+    <!-- ================= 9 ================= -->
+    <h2 id="s9"><span class="num">09</span>Where this toy breaks down</h2>
+
+    <p>What makes a toy useful is how simple it is; what makes it dangerous is the exact same thing. It’s worth keeping a few sharp boundaries in mind so you don’t over-read the analogy:</p>
+
+    <ul>
+      <li><b>Real fake error isn’t just lag.</b> There is also fitting bias — training on the wrong distribution or underfitting certain frequency bands. Bias shifts the fixed point, and the basic scalar oscillator ignores it completely.</li>
+      <li><b>κ/η is an effective rate, not a hyperparameter.</b> A 5:1 fake:student step ratio is <em>not</em> \(\kappa/\eta = 5\). Use the toy for qualitative regimes and intuition, not exact step counts.</li>
+      <li><b>Anchoring doesn’t guarantee a straight path.</b> Even a constant diagonal preconditioner like \(\mathrm{diag}(4, 0.25)\) bends an anchored trajectory dramatically. Scalar-Adam straight lines do not generalize to per-parameter Adam.</li>
+      <li><b>“No brake ⇒ guaranteed runaway” isn’t a theorem.</b> If conditional and unconditional variances differ, pure CA depends on position and can have a finite attractor (e.g., \(p_c=\mathcal N(1,1),\ p_u=\mathcal N(0,4)\) settles at \(4/3\)). Our linear runaway relied on equal variances.</li>
+      <li><b>Everything here is expectation-level, noiseless, and Gaussian.</b> Per-sample gradient noise, normalization denominators, and shared multi-step parameters all sit outside this toy.</li>
+    </ul>
+
+    <figure class="fig">
+      <img src="img/scope_audit_en.webp" alt="Scope limits of the Gaussian oscillator toy" loading="lazy">
+      <figcaption><b>Scope boundaries.</b> (a) Finite steps shift the stability boundary; (b) diagonal preconditioning bends an anchored path; (c) unequal variances give pure CA a finite attractor; (d) per-t targets imply incompatible clean variances across noise levels.</figcaption>
+    </figure>
+
+    <!-- ================= 10 ================= -->
+    <h2 id="s10"><span class="num">10</span>One last step: what should the brake actually see?</h2>
+
+    <p>Back in Section 04’s control-theory table, one row turned out to matter even more than lag: <b>sensor bias</b>. In multi-step distillation, only the student’s <em>final</em> step output is delivered at inference time, yet methods like DMD2 or TDM train the fake on pooled predictions or intermediate states — so even when the delivered distribution is already exact, the brake stays nonzero and keeps pushing. If you’re curious how that plays out in full, we follow this thread in <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><b>eDMD</b></a> (training the fake exclusively on delivered endpoint outputs).</p>
+
+    <figure class="fig wide">
+      <img src="img/fb_brake_sees.webp" alt="What different brakes see on a correct student" loading="lazy">
+      <figcaption><b>What different brakes see on an already-exact student.</b> (b) A TDM-style brake (intermediate states) pulls a straight-path student inward, a DMD2-style brake (pooled step outputs) pushes an ODE-path student outward, and only an <b>endpoint brake</b> (delivered images only) vanishes across all noise levels.</figcaption>
+    </figure>
+
+    <div class="paper-card">
+      <div class="pc-kicker">Related Paper</div>
+      <div class="pc-title">eDMD: Endpoint Distribution Matching for Few-Step Diffusion Distillation</div>
+      <div class="pc-authors">Tong Zhao, Xianfang Zeng, Yucheng Han, Ruoyu Wang, Mingkun Lei, Gang Yu, Chi Zhang · Nov 2026</div>
+      <div class="pc-links">
+        <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener">📄 arXiv:2611.17194</a>
+        <a href="https://github.com/Westlake-AGI-Lab/eDMD" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.37.5 0 5.78 0 12.29c0 5.21 3.44 9.63 8.21 11.19.6.11.82-.25.82-.57 0-.28-.01-1.02-.02-2-3.34.71-4.04-1.58-4.04-1.58-.55-1.37-1.34-1.74-1.34-1.74-1.09-.73.08-.72.08-.72 1.2.08 1.84 1.21 1.84 1.21 1.07 1.8 2.81 1.28 3.5.98.11-.76.42-1.28.76-1.57-2.67-.3-5.47-1.31-5.47-5.83 0-1.29.47-2.34 1.24-3.17-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.21a11.5 11.5 0 0 1 6 0c2.28-1.53 3.29-1.21 3.29-1.21.66 1.65.24 2.87.12 3.17.77.83 1.23 1.88 1.23 3.17 0 4.53-2.81 5.53-5.49 5.82.43.37.81 1.1.81 2.22 0 1.6-.01 2.89-.01 3.28 0 .32.21.69.83.57C20.57 21.91 24 17.5 24 12.29 24 5.78 18.63.5 12 .5z"/></svg>GitHub</a>
+      </div>
+    </div>
+
+    <h3>If you only take away three things</h3>
+
+    <ol>
+      <li><b>Separate “underdamped” from “wrong restoring direction.”</b> Speeding up the fake only fixes lag. If lag is the real culprit, a faster fake should mainly shrink oscillation and overshoot.</li>
+      <li><b>Check what the fake models, not just its regression MSE.</b> A low fake loss only tells you it fits whatever distribution you fed it — not that the feedback it returns to the student vanishes at the right endpoint.</li>
+      <li><b>Design the engine and the brake together.</b> Every guiding force needs a compatible brake. What the fake tracks, where it starts, and how fast it moves decide where the student lands and how smoothly it gets there.</li>
+    </ol>
+
+    <p>A billion-parameter diffusion model is obviously nothing like a 1-D spring. Yet a surprising number of head-scratching training failures come down to tangling those three separate questions: <b>where you’re aiming</b> (the setpoint), <b>what you’re measuring</b> (the sensor), and <b>how fast the loop reacts</b> (damping). A good toy never replaces real experiments — it just gives you cleaner coordinates for asking the right question before burning the next thousand GPU hours.</p>
+
+    <p class="end-note">— End —<br>Informal notes meant for intuition and discussion. Feel free to reach out: <a href="mailto:zhaotong68@westlake.edu.cn">zhaotong68@westlake.edu.cn</a></p>
+
+    <h3 style="margin-top:36px">References</h3>
+    <ol class="refs">
+      <li>Zhao, T., Zeng, X., Han, Y., Wang, R., Lei, M., Yu, G., &amp; Zhang, C. <i>eDMD: Endpoint Distribution Matching for Few-Step Diffusion Distillation</i>. <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener">arXiv:2611.17194</a></li>
+      <li>Yin et al. <i>One-step Diffusion with Distribution Matching Distillation</i> (DMD). <a href="https://arxiv.org/abs/2311.18828" target="_blank" rel="noopener">arXiv:2311.18828</a></li>
+      <li>Yin et al. <i>Improved Distribution Matching Distillation for Fast Image Synthesis</i> (DMD2). <a href="https://arxiv.org/abs/2405.14867" target="_blank" rel="noopener">arXiv:2405.14867</a></li>
+      <li>Liu et al. <i>Decoupled DMD: CFG Augmentation as the Spear, Distribution Matching as the Shield</i> (D-DMD). <a href="https://arxiv.org/abs/2511.22677" target="_blank" rel="noopener">arXiv:2511.22677</a></li>
+      <li>Karras et al. <i>Guiding a Diffusion Model with a Bad Version of Itself</i> (Autoguidance). <a href="https://arxiv.org/abs/2406.02507" target="_blank" rel="noopener">arXiv:2406.02507</a></li>
+      <li>Bradley &amp; Nakkiran. <i>Classifier-Free Guidance is a Predictor-Corrector</i>. <a href="https://arxiv.org/abs/2408.09000" target="_blank" rel="noopener">arXiv:2408.09000</a></li>
+      <li>Sabour et al. <i>Align Your Flow: Scaling Continuous-Time Flow Map Distillation</i>. <a href="https://research.nvidia.com/labs/toronto-ai/AlignYourFlow/" target="_blank" rel="noopener">Project page</a></li>
+    </ol>
+
+    <div class="back-links">
+      <a href="../../blog.html">← Back to Blog</a>
+      <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">↑ Back to top</a>
+    </div>
+
+  </article>
+
+    <footer>
+      <span>© 2026 Tong Zhao</span>
+      <span><a href="mailto:zhaotong68@westlake.edu.cn">zhaotong68@westlake.edu.cn</a></span>
+    </footer>
+  </div>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-label="Zoom image"><img alt=""></div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+    onload="renderMathInElement(document.querySelector('.article'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+  <script src="widgets.js?v=2"></script>
+  <script>
+    (function(){
+      var root = document.documentElement, btn = document.getElementById('theme-toggle');
+      function paint(t){ root.setAttribute('data-theme', t); if (btn) btn.textContent = (t === 'dark' ? '☀️' : '🌙'); }
+      paint(root.getAttribute('data-theme') || 'light');
+      if (btn) btn.addEventListener('click', function(){
+        var t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('theme', t); paint(t);
+      });
+      var bar = document.getElementById('progress');
+      function prog(){ var h = document.documentElement; var p = h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight); bar.style.width = (100 * p) + '%'; }
+      window.addEventListener('scroll', prog, { passive: true }); prog();
+      var lb = document.getElementById('lightbox'), lbImg = lb.querySelector('img');
+      document.querySelectorAll('figure.fig img').forEach(function(img){
+        img.addEventListener('click', function(){ lbImg.src = img.src; lbImg.alt = img.alt; lb.classList.add('open'); });
+      });
+      lb.addEventListener('click', function(){ lb.classList.remove('open'); });
+      document.addEventListener('keydown', function(e){ if (e.key === 'Escape') lb.classList.remove('open'); });
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DMD 里藏着一个弹簧振子 · Tong Zhao</title>
+  <meta name="description" content="一份关于少步扩散蒸馏（DMD）的研究笔记：把 student 和 fake 的互相追逐写成一个阻尼弹簧振子，看懂引导力、刹车、过冲和阶梯式上升。">
+  <meta name="author" content="Tong Zhao">
+  <meta property="og:type" content="article">
+  <meta property="og:title" content="DMD 里藏着一个弹簧振子">
+  <meta property="og:description" content="少步蒸馏中的“引导力”与“刹车”：一份带交互小实验的研究笔记。">
+  <meta property="og:image" content="https://tongzhao1030.github.io/posts/dmd-oscillator/img/fig4_engine_brake.webp">
+  <link rel="icon" type="image/png" href="../../images/logos/westlake.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <link rel="stylesheet" href="../../assets/css/style.css?v=4">
+  <link rel="stylesheet" href="post.css?v=3">
+  <link rel="alternate" hreflang="en" href="index.html">
+  <link rel="alternate" hreflang="zh-CN" href="zh.html">
+  <script>
+    (function(){var t=localStorage.getItem('theme')||((window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light');document.documentElement.setAttribute('data-theme',t);})();
+  </script>
+</head>
+<body class="post" id="top">
+  <div class="progress" id="progress"></div>
+
+  <nav class="topnav">
+    <div class="topnav-inner">
+      <a class="nav-name" href="../../index.html#top">Tong Zhao</a>
+      <div class="nav-links">
+        <a href="../../index.html#about">About</a>
+        <a href="../../index.html#publications">Publications</a>
+        <a href="../../blog.html" style="color:var(--accent)">Blog</a>
+        <a class="lang-toggle" href="index.html" data-lang-switch title="Switch to English">EN</a>
+        <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle light/dark theme" title="Toggle theme">🌙</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="wrap">
+  <article class="article">
+
+    <!-- ================= HERO ================= -->
+    <header class="post-hero">
+      <div class="post-kicker">研究笔记 · Diffusion Distillation</div>
+      <h1 class="post-title">DMD 里藏着一个弹簧振子</h1>
+      <p class="post-sub">少步扩散蒸馏中的“引导力”与“刹车”：学生和 fake 互相追，追出来的正好是一个二阶阻尼系统。文中有三个可以直接上手玩的小实验。</p>
+      <div class="post-meta">
+        <span>Tong Zhao</span><span>·</span><span>2026 年 12 月</span><span>·</span><span>约 15 分钟</span>
+        <span class="tag">DMD</span><span class="tag">少步蒸馏</span><span class="tag">训练动力学</span>
+        <a class="lang-pill" href="index.html" data-lang-switch>🌐 Read in English</a>
+      </div>
+    </header>
+
+    <p style="color:var(--muted);font-size:.98rem;margin:18px 0 4px;">这是一篇关于 DMD 训练动力学的直觉笔记，源于做 <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><b>eDMD</b></a> 期间整理的一些思考。这里不展开正式定理和跑分表，只想分享一个能把 student–fake 闭环看明白的物理画面——阻尼弹簧振子，再配上三个可以直接在网页里拖滑块玩的小实验。</p>
+
+    <div class="tldr">
+      <h4>TL;DR</h4>
+      <ul>
+        <li>DMD 训练里，<span class="c-s">学生</span>沿着 “teacher 的答案 − <span class="c-f">fake</span> 的答案” 走，<span class="c-f">fake</span> 又一直在追着拟合学生。<b>把 fake 消掉，剩下的方程就是一个阻尼弹簧振子。</b></li>
+        <li><b>弹簧的刚度</b>来自 fake 跟着学生跑，<b>阻尼</b>来自 fake 的滞后，fake 的<b>初始化</b>只决定初速度，不改终点。</li>
+        <li>所以 CFG 这种固定的“<span class="c-e">引擎</span>”自己停不下来，得配一个跟随型的“<span class="c-b">刹车</span>”。而刹车其实是<b>fake 在动</b>，不是 DM 这一项本身。</li>
+        <li>阶梯式上升、先冲过头再回来、fres 让训练变得不稳，这些现象在这个小模型里都有对应。不过它终究是 toy，最后我也会写它哪些地方不能当真。</li>
+      </ul>
+    </div>
+
+    <details class="toc" open>
+      <summary>目录</summary>
+      <ol>
+        <li><a href="#s1">30 秒回忆 DMD</a></li>
+        <li><a href="#s2">力是“构造”出来的</a></li>
+        <li><a href="#s3">写成方程：一个弹簧振子</a></li>
+        <li><a href="#s4">引擎需要刹车</a></li>
+        <li><a href="#s5">三角形：fake 从哪出发</a></li>
+        <li><a href="#s6">阶梯：每开一个新的强弱对</a></li>
+        <li><a href="#s7">fres：推开“坏版本的自己”</a></li>
+        <li><a href="#s8">再深一点（给喜欢公式的人）</a></li>
+        <li><a href="#s9">这个小模型的适用边界</a></li>
+        <li><a href="#s10">最后一步：刹车到底该看谁？</a></li>
+      </ol>
+    </details>
+
+    <!-- ================= 1 ================= -->
+    <h2 id="s1"><span class="num">01</span>先花 30 秒回忆一下 DMD</h2>
+
+    <p>DMD（Distribution Matching Distillation）想把一个要走几十步的扩散模型，蒸馏成只走 1～4 步的学生。训练里有三个角色：</p>
+
+    <div class="roles">
+      <div class="role" style="--rc: var(--text)">
+        <div class="emo">🧑‍🏫</div>
+        <h4>Teacher <span style="font-weight:400;color:var(--faint)">T</span></h4>
+        <p>原来那个多步扩散模型，全程冻结。它知道“好图应该长什么样”。</p>
+      </div>
+      <div class="role" style="--rc: var(--c-student)">
+        <div class="emo">🎓</div>
+        <h4 class="c-s">Student <span style="font-weight:400;color:var(--faint)">G</span></h4>
+        <p>少步生成器，要训练的就是它。</p>
+      </div>
+      <div class="role" style="--rc: var(--c-fake)">
+        <div class="emo">🪞</div>
+        <h4 class="c-f">Fake <span style="font-weight:400;color:var(--faint)">F</span></h4>
+        <p>另一个扩散模型（也叫 critic），一直在拟合<em>学生当前</em>的输出分布。通常从 teacher 初始化。</p>
+      </div>
+    </div>
+
+    <p>每一步，学生先生成图，加上噪声后分别交给 teacher 和 fake，问它们“你觉得这张图原本该长什么样”，然后沿着两个答案的差去更新：</p>
+
+    <div class="eq">$$\text{学生的更新方向} \;\propto\; \underbrace{T}_{\text{好图在哪}} \;-\; \underbrace{F}_{\text{你现在在哪}}$$</div>
+
+    <p>加上 CFG 之后，teacher 的答案变成引导后的 \(T^w = T_c + (w-1)(T_c - T_u)\)。D-DMD 把这个差拆成了两项：</p>
+
+    <div class="eq">$$T^w - F \;=\; \underbrace{(T_c - F)}_{\textbf{DM}\text{：分布匹配}} \;+\; \underbrace{(w-1)(T_c - T_u)}_{\textbf{CA}\text{：CFG 增强}}$$</div>
+
+    <p>它的结论是：<b>CA 是引擎，DM 是正则。</b></p>
+
+    <p>我开始琢磨这件事，是因为实验里一个有点奇怪的现象：4 步学生的偏好分数不仅<b>超过了 teacher 调任何 CFG 能达到的最好水平</b>，而且超过之后还在涨。没有新数据，没有奖励模型，也没有判别器，那这股“变好的力”到底从哪来？谁在推，谁在拦？</p>
+
+    <p>后来发现，从“动力学”的角度看，整件事出奇地像高中物理。</p>
+
+    <!-- ================= 2 ================= -->
+    <h2 id="s2"><span class="num">02</span>第一个观察：力是“构造”出来的</h2>
+
+    <p>先看最简单的情况：不开 CFG（cfg = 1），更新方向就是 \(T_c - F\)。</p>
+
+    <p>注意一个细节：fake 是<b>从 teacher 初始化的</b>（LoRA 零初始化）。所以训练第 0 步，\(F = T_c\)，<b>推力恰好是 0</b>。学生一开始根本没有被推动。</p>
+
+    <p>力是怎么出现的？fake 开始拟合学生的输出，也就是说它先从“好”（teacher）<b>学成“坏”</b>（学生）。fake 离开 teacher、去追学生之后，\(T - F\) 才变成一股把学生拉向 teacher 的力。</p>
+
+    <div class="big-quote">引导力不是天生就有的。它是 fake “学坏”之后，才被构造出来的。</div>
+
+    <p>把实际的力拆一下会更清楚。记 \(F_q\) 为“完美跟上学生”的理想 fake，\(F_t\) 为当前真实的 fake：</p>
+
+    <div class="eq">$$T - F_t \;=\; \underbrace{(T - F_q)}_{\text{理想的拉力}} \;+\; \underbrace{(F_q - F_t)}_{\text{构造残差（fake 的滞后）}}$$</div>
+
+    <p>起点处这两项恰好抵消。更有意思的是，在线性跟随的 toy 里，fake 其实就是学生过去位置的指数滑动平均（EMA），所以“构造残差”就是<b>“当前学生 − 过去学生的平均”</b>，它的一阶效应相当于<b>动量</b>。</p>
+
+    <figure class="fig">
+      <img src="img/fig1_force_constructed.webp" alt="图 1：引导力是构造出来的" loading="lazy">
+      <figcaption><b>图 1｜力是构造出来的（1 维精确高斯 toy，cfg 1）。</b>(a) fake 从 teacher 出发，先追向学生，学生才开始动；(b) 起点的力为 0，fake 越慢，力建立得越晚；(c) 实际的力 = 理想拉力 + 构造残差；(d) 消去 F 就是一个阻尼振子，下一节细说。</figcaption>
+    </figure>
+
+    <!-- ================= 3 ================= -->
+    <h2 id="s3"><span class="num">03</span>写成方程：一个弹簧振子</h2>
+
+    <p>来做一个尽量简单的 toy：所有分布都是方差相同的高斯，只看均值。学生均值记作 \(m\)，fake 均值记作 \(f\)，teacher 给的目标记作 \(G\)（不开 CFG 时 \(G\) 就是 teacher 的均值，开了 CFG 就是引导后的均值）。这时 DMD 的两条更新规则可以精确写成：</p>
+
+    <div class="eq-card">
+      $$\dot m = \eta\,(G - f) \qquad\qquad \dot f = \kappa\,(m - f)$$
+      <div class="eq-label">学生沿“答案 − fake”走；fake 以速度 κ 追学生</div>
+    </div>
+
+    <p>从第一式解出 \(f = G - \dot m/\eta\)，求导代入第二式消掉 \(f\)，就得到：</p>
+
+    <div class="eq-card" style="border-color: var(--accent);">
+      $$\ddot m \;+\; \kappa\,\dot m \;+\; \eta\kappa\,(m - G) \;=\; 0$$
+      <div class="eq-label">学生 + 滞后的 fake ＝ 一个阻尼弹簧振子</div>
+    </div>
+
+    <p>如果不爱看微分方程，可以脑补一个画面：<b>目标 \(G\) 是终点，fake 是拖在学生身后的影子。</b>影子追得慢（\(\kappa\) 小），学生冲到终点时影子还落在后面，于是“目标 − 影子”的拉力还没消失，学生就会靠惯性冲过头，等影子追上来再被拉回去——来回晃，就是欠阻尼。</p>
+
+    <p>高中物理里的阻尼弹簧振子，每一项都能和 DMD 对上号：</p>
+
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>弹簧振子</th><th>在 DMD 里是什么</th></tr></thead>
+        <tbody>
+          <tr><td>平衡位置 \(G\)</td><td>teacher 给的答案（开 CFG 时是引导后的目标）</td></tr>
+          <tr><td>弹簧刚度 \(\eta\kappa\)</td><td><b>fake 跟着学生跑</b>带来的“杠杆”。fake 不动，就没有弹簧</td></tr>
+          <tr><td>阻尼 \(\kappa\)</td><td>fake 的跟随速度。慢就是滞后，滞后就是欠阻尼</td></tr>
+          <tr><td>阻尼比 \(\zeta = \tfrac12\sqrt{\kappa/\eta}\)</td><td>fake 相对学生跑得有多快</td></tr>
+          <tr><td>初速度 \(\dot m(0) = \eta\,(G - F_0)\)</td><td>fake 从哪里初始化。<b>它只决定怎么出发，不改终点</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>于是：\(\kappa/\eta \lt 4\) 时欠阻尼，学生会冲过头、来回晃；\(\kappa/\eta = 4\) 是临界阻尼；再大就过阻尼，慢慢滑过去。（这里的 \(\kappa/\eta\) 是“有效跟随速度比”，和代码里 fake:student 的更新次数比<b>不是</b>一回事。）</p>
+
+    <p>说了这么多，不如自己拖一下：</p>
+
+    <!-- ===== Widget 1 ===== -->
+    <div class="widget" data-widget="osc1d">
+      <div class="widget-head">
+        <div class="widget-title"><span class="badge-live">LIVE</span>振子实验台</div>
+        <div class="widget-hint">先点一个预设，再拖滑块</div>
+      </div>
+      <div class="presets">
+        <button class="preset-btn" data-preset="construct">① 构造出力（cfg 1）</button>
+        <button class="preset-btn" data-preset="critical">② 临界阻尼</button>
+        <button class="preset-btn" data-preset="engine">③ 开 CFG：引擎 + 刹车</button>
+        <button class="preset-btn" data-preset="slow">④ fake 太慢</button>
+        <button class="preset-btn" data-preset="frozen">⑤ fake 冻结</button>
+        <button class="preset-btn" data-preset="fres">⑥ fres 过量</button>
+      </div>
+      <canvas class="cv-track" aria-label="学生与 fake 在一维上的位置及受力"></canvas>
+      <div class="legend" style="margin:6px 2px 10px">
+        <span><i class="dot" style="background:var(--c-student)"></i>学生 m</span>
+        <span><i class="ring" style="color:var(--c-fake)"></i>fake f</span>
+        <span><i style="background:var(--c-target)"></i>目标 G</span>
+        <span class="leg-engine"><i style="background:var(--c-engine)"></i>引擎（CA）</span>
+        <span><i style="background:var(--c-brake)"></i>刹车 / DM（T<sub>c</sub> − F）</span>
+        <span class="leg-fres"><i style="background:var(--c-pink)"></i>fres</span>
+        <span class="leg-ideal"><i class="dash" style="color:var(--c-ideal)"></i>理想 fake（永远等于学生）</span>
+      </div>
+      <div class="w-grid">
+        <div class="w-col">
+          <canvas class="cv-pos"></canvas>
+          <canvas class="cv-force"></canvas>
+          <div class="playbar"><button class="w-btn btn-play">❚❚ 暂停</button><input type="range" class="in-step" min="0" max="600" value="0"><span class="stepnum">第 0 步</span></div>
+        </div>
+        <div class="w-col">
+          <div class="ctrls">
+            <div class="ctrl-row"><div class="lab"><span>fake 相对速度 κ/η</span><span class="val val-r">1.00</span></div><input type="range" class="in-r" min="-1" max="1.3" step="0.01" value="0"></div>
+            <div class="ctrl-row"><div class="lab"><span>fres 强度 γ</span><span class="val val-gamma">0.00</span></div><input type="range" class="in-gamma" min="0" max="2" step="0.05" value="0"></div>
+            <div class="ctrl-row"><span>场景</span><div class="seg"><button data-scen="cfg1">cfg 1（目标 = teacher）</button><button data-scen="ca">开 CFG（目标被推远）</button></div></div>
+            <div class="ctrl-row"><span>fake 从哪初始化</span><div class="seg"><button data-start="teacher">teacher</button><button data-start="target">目标 G</button><button data-start="student">学生处</button></div></div>
+            <div class="checks"><label><input type="checkbox" class="in-frozen">冻结 fake（κ = 0）</label><label><input type="checkbox" class="in-ideal" checked>显示理想 fake 对照</label></div>
+          </div>
+          <div class="readout">
+            <div class="stat">阻尼比 ζ<b class="ro-zeta">0.50</b></div>
+            <div class="stat">稳定进 1%<b class="ro-settle">—</b></div>
+            <div class="stat">理想 fake<b class="ro-ideal">—</b></div>
+            <div class="stat">过冲<b class="ro-over">—</b></div>
+          </div>
+          <div class="verdict">…</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="callout tip">
+      <span class="ct">💡 一个反直觉的结论：滞后的 fake 反而更快</span>
+      <p>点预设 ②（κ/η = 4，临界阻尼），对比一下灰色虚线的“理想 fake”（fake 永远完美等于学生）。在原始 toy 里，临界阻尼的滞后 fake 用 <b>70 步</b>就稳定在 1% 以内，理想 fake 要 <b>90 步</b>。原因前面说过了：滞后就是动量。当然，动量给多了（预设 ④）就会冲过头。</p>
+    </div>
+
+    <p>换个角度看，fake 并不只是挂在训练外面的一把“尺子”——它自身的追赶动力学，本身就写进了学生的优化器里。适度的滞后给你白嫖来动量，过度的滞后才会变成振荡。</p>
+
+    <!-- ================= 4 ================= -->
+    <h2 id="s4"><span class="num">04</span>引擎需要刹车</h2>
+
+    <p>现在打开 CFG。在同方差的 toy 里，CA 项 \((w-1)(T_c - T_u)\) 是一个<b>常数力</b>，不管学生在哪都一样大。它只会一直推，自己没有“到了就停”的机制。</p>
+
+    <p>能让学生停下来的是 DM 项 \(T_c - F\)：学生被 CA 推离 teacher 后，fake 跟上去，DM 就越来越大、方向朝回拉，直到在目标 \(G\) 处和 CA 平衡。注意是<b>平衡</b>，不是归零，两个力都还在，只是抵消了。</p>
+
+    <figure class="fig">
+      <img src="img/fig4_engine_brake.webp" alt="图 4：引擎需要刹车" loading="lazy">
+      <figcaption><b>图 4｜引擎需要刹车。</b>(a) 从 DM 平台打开 CA：只有 CA，或者有 DM 但 fake 冻结（粉色虚线），学生都匀速跑飞；fake 太慢（κ/η = 0.25）时，先冲到目标的 2.2 倍再长时间振荡。(b) 引擎恒定；刹车随着 fake 跟上学生逐渐建立，最后与引擎平衡。(c) 相图：有刹车才会绕回不动点。</figcaption>
+    </figure>
+
+    <h3>关键的一句：刹车不是 DM 这一项，而是 fake 在动</h3>
+
+    <p>图 4 里最值得注意的是粉色虚线：<b>DM 项明明还在，只是把 fake 冻住，学生照样跑飞</b>。这背后是一个非常简单的恒等式。因为 fake 从 teacher 初始化，\(F_0 = T_c\)，所以</p>
+
+    <div class="eq">$$\text{DM} \;=\; T_c - F \;=\; -\,(F - F_0)$$</div>
+
+    <p>DM 项其实就是“fake 相对初始化走了多远”。fake 不动，DM 就恒为 0，“CA + DM” 和“只用 CA” <b>逐位相同</b>。所以“只用 CA 会崩、加上 DM 就稳”这个经典消融，加 DM 的全部作用就是<b>让 fake 动起来</b>。</p>
+
+    <p>这并不是说 D-DMD 讲错了：他们自己也观察到 fake 会学到学生的失败模式，再通过 DM 把它抵消掉，只是把这个作用叫作“正则”。我更想换个说法：<b>它是闭环里的传感器</b>。</p>
+
+    <p>下面这张 2D 粒子 toy 的图更直观：同一股引导力，只换刹车。</p>
+
+    <figure class="fig wide">
+      <img src="img/fb_force_brake.webp" alt="同一股力，三种刹车" loading="lazy">
+      <figcaption><b>同一股力，三种刹车（2D 高斯混合 toy，三个类别各两瓣）。</b>(a) 第一行没有跟随（只用 CA ≡ fake 冻结），样本全部飞出画面；第二行 fake 滞后，先冲过头，内瓣丢了；第三行 fake 跟得上，稳稳停在 teacher 自己的引导采样分布上。(b) 刹车滞后了多少。(c) 一个好的条件 teacher 用 w = 1（只有 DM）就最好；条件模型较弱的 teacher 才需要 w ≈ 2 的引导力。所以“CA 是引擎”取决于 teacher 本身。</figcaption>
+    </figure>
+
+    <h3>换成控制论的语言</h3>
+
+    <p>把上面这些串起来，DMD 一族其实就是一个经典的<b>闭环控制</b>系统：</p>
+
+    <div class="diagram">
+      <svg viewBox="0 0 720 230" role="img" aria-label="DMD 的闭环控制示意图">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="var(--muted)"/></marker>
+        </defs>
+        <rect class="box" x="10" y="40" width="150" height="70" rx="10" style="stroke:var(--c-target)"/>
+        <text x="85" y="68" text-anchor="middle" font-size="15" font-weight="600" style="fill:var(--c-target)">设定点 A</text>
+        <text x="85" y="90" text-anchor="middle" font-size="12" class="muted-t">“更好的模型”给的答案</text>
+        <circle cx="215" cy="75" r="18" class="box"/>
+        <text x="215" y="80" text-anchor="middle" font-size="16">Σ</text>
+        <text x="196" y="56" font-size="13" class="muted-t">+</text>
+        <text x="222" y="108" font-size="13" class="muted-t">−</text>
+        <rect class="box" x="275" y="40" width="160" height="70" rx="10" style="stroke:var(--c-student)"/>
+        <text x="355" y="68" text-anchor="middle" font-size="15" font-weight="600" style="fill:var(--c-student)">学生（积分器）</text>
+        <text x="355" y="90" text-anchor="middle" font-size="12" class="muted-t">对误差 A − F 持续积分</text>
+        <rect class="box" x="520" y="40" width="190" height="70" rx="10"/>
+        <text x="615" y="68" text-anchor="middle" font-size="15" font-weight="600">学生的输出分布 q</text>
+        <text x="615" y="90" text-anchor="middle" font-size="12" class="muted-t">交付出去的图</text>
+        <rect class="box" x="275" y="150" width="160" height="66" rx="10" style="stroke:var(--c-fake)"/>
+        <text x="355" y="177" text-anchor="middle" font-size="15" font-weight="600" style="fill:var(--c-fake)">fake（传感器）</text>
+        <text x="355" y="198" text-anchor="middle" font-size="12" class="muted-t">测量“学生现在在哪”</text>
+        <path class="wire" d="M160,75 L195,75" marker-end="url(#ah)"/>
+        <path class="wire" d="M233,75 L273,75" marker-end="url(#ah)"/>
+        <text x="253" y="66" text-anchor="middle" font-size="11" class="muted-t">A − F</text>
+        <path class="wire" d="M435,75 L518,75" marker-end="url(#ah)"/>
+        <path class="wire" d="M615,110 L615,183 L437,183" marker-end="url(#ah)"/>
+        <path class="wire" d="M275,183 L215,183 L215,95" marker-end="url(#ah)"/>
+        <text x="225" y="150" font-size="12" class="muted-t">F</text>
+      </svg>
+    </div>
+
+    <ul>
+      <li><b class="c-t">设定点（引导力）</b>：“更好的模型”在读数点给出的答案 A，可以是带 CFG 的 teacher、PAG / autoguidance 这类强弱对，也可以是 teacher 自己多走几步的结果。<b>A 决定学生停在哪。</b></li>
+      <li><b class="c-f">传感器（刹车）</b>：fake 测量学生现在在哪。<b>它决定学生能不能停、停得准不准。</b></li>
+    </ul>
+
+    <p>这样一来，刹车的各种毛病都能对上控制论里的标准后果：</p>
+
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>刹车出了什么问题</th><th>控制论后果</th><th>在 DMD 里长什么样</th></tr></thead>
+        <tbody>
+          <tr><td>没有传感器（fake 冻结 / 只用 CA）</td><td>开环</td><td>一路跑飞，或塌缩到某个极端点</td></tr>
+          <tr><td>传感器滞后（fake 跟太慢）</td><td>欠阻尼</td><td>过冲、振荡</td></tr>
+          <tr><td>传感器有偏（fake 学的不是交付分布）</td><td>稳态偏移</td><td>停在了错误的地方</td></tr>
+          <tr><td>传感器测的不是被推的那个量</td><td>被推的量没有反馈</td><td>中间步“有力没刹车”，越漂越远</td></tr>
+          <tr><td>用固定目标当刹车（比如均值 / 方差 KL）</td><td>比例控制，没有积分</td><td>能稳住，但留下稳态偏差。和 D-DMD 观察到的“稳，但质量不如 DM”对得上</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>这也是为什么单纯把 DM 换成一个静态正则项（比如把均值、方差硬拉向 teacher）虽然能稳住，质量却往往打折：静态惩罚靠固定绳索往回拽，必然留下稳态偏差；而跟随学生的 fake 充当的是闭环里的传感器——学生只要还没真正停在设定点，误差就一直在，直到传感器的读数追平设定点为止。表里第三、四行后来也成了最关键的一条线索（fake 到底该拟合哪个分布），最后一节会专门聊到。</p>
+
+    <!-- ================= 5 ================= -->
+    <h2 id="s5"><span class="num">05</span>三角形：fake 从哪出发，决定路径弯不弯</h2>
+
+    <p>换到二维，事情变得更有画面感。平面上有三个点：teacher 的条件均值 \(p_c\)、无条件均值 \(p_u\)，以及 CFG 推出来的目标 \(G = p_c + (w-1)(p_c - p_u)\)。学生从另一个位置出发，于是这几个点组成了一个三角形。</p>
+
+    <p>振子方程告诉我们：<b>fake 的起点只决定学生的初速度</b> \(\eta\,(G - F_0)\)。所以：</p>
+
+    <ul>
+      <li><b class="c-f">fake 起于 teacher（常规做法）</b>：初速度是纯 CA 方向（竖直往上），而 \(p_c\) 不在“学生 → 目标”这条线上，所以学生<b>先被 CA 往上带、再被拉回来，路径是弯的</b>；</li>
+      <li><b class="c-t">fake 起于目标 G（锚定）</b>：初速度为 0，然后笔直地加速向目标；</li>
+      <li><b class="c-b">fake 起于学生</b>：初速度最大且直指目标，路径也直，但动量最大，最容易冲过头。</li>
+    </ul>
+
+    <!-- ===== Widget 2 ===== -->
+    <div class="widget" data-widget="triangle">
+      <div class="widget-head">
+        <div class="widget-title"><span class="badge-live">LIVE</span>三角形实验台</div>
+        <div class="widget-hint">拖动红色的学生起点；实线是学生，虚线是 fake，箭头是初速度方向</div>
+      </div>
+      <div class="w-grid">
+        <div class="w-col">
+          <canvas class="cv-plane" aria-label="二维均值平面上的学生和 fake 轨迹"></canvas>
+          <div class="playbar"><button class="w-btn btn-play">❚❚ 暂停</button><input type="range" class="in-step" min="0" max="400" value="0"><span class="stepnum">第 0 步</span></div>
+        </div>
+        <div class="w-col">
+          <div class="ctrls">
+            <div class="checks">
+              <label><input type="checkbox" data-show="C" checked><span class="c-f">fake 起于 teacher</span></label>
+              <label><input type="checkbox" data-show="G" checked><span class="c-t">起于目标</span></label>
+              <label><input type="checkbox" data-show="S" checked><span class="c-b">起于学生</span></label>
+            </div>
+            <div class="ctrl-row"><div class="lab"><span>CFG 强度 w</span><span class="val val-w">4.0</span></div><input type="range" class="in-w" min="1" max="5" step="0.1" value="4"></div>
+            <div class="ctrl-row"><div class="lab"><span>fake 相对速度 κ/η</span><span class="val val-r">1.00</span></div><input type="range" class="in-r" min="-0.7" max="1.3" step="0.01" value="0"></div>
+            <div class="ctrl-row"><span>优化器</span><div class="seg"><button data-opt="gd">GD</button><button data-opt="adam">Adam（β₁=0, β₂=0.95）</button><button class="w-btn btn-reset" style="margin-left:auto">复位起点</button></div></div>
+          </div>
+          <canvas class="cv-dist"></canvas>
+          <div class="tbl-wrap" style="margin:0">
+            <table class="tbl tri-table" style="font-size:.84rem">
+              <thead><tr><th></th><th class="num">横向偏离</th><th class="num">首次进 1%</th><th class="num tri-settle-th">稳定进 1%</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <p>玩一会儿你大概会发现几件事，toy 的结论也是这样：</p>
+
+    <ul>
+      <li><b>三条路最后都到同一个终点。</b>差别只在瞬态，fake 越快（κ/η ≥ 4），差别越小，最后只剩几步。</li>
+      <li><b>“更直”不等于“更快稳定”。</b>GD 下锚定的那条往往<em>第一次</em>进入 1% 更早，但它是冲过去再回来的。按“稳定留在 1% 以内”算，两者几乎一样（κ/η = 1 时 163 步 vs 173 步）。这是一个很容易踩的指标坑：“首次达标步数”会天然奖励过冲。</li>
+      <li><b>换成 Adam，排序可能反过来。</b>Adam 的步长和力的大小基本无关，“从零起步”就不再吃亏，力从零升起的过程反而会被放大。</li>
+    </ul>
+
+    <figure class="fig">
+      <img src="img/fig3_triangle.webp" alt="图 3：三角形图景" loading="lazy">
+      <figcaption><b>图 3｜三角形图景（原始 toy，w = 4，κ/η = 1）。</b>(a) GD；(b) 标量 Adam；(c) fake 偏离“学生—目标”连线的程度，只有起于 teacher 的那条一直不在线上；(d) 到目标的距离，深谷之后反弹说明是冲过了目标，不是已经稳定。</figcaption>
+    </figure>
+
+    <div class="callout">
+      <span class="ct">✍️ 关于“fake 必须在连线上”</span>
+      <p>一开始我的直觉是 fake 应该落在“引导后 teacher — 学生”这条连线上。这个条件其实<b>充分但不必要</b>：只要 \(\langle G - m,\; G - f\rangle \gt 0\)，沿 \(G - f\) 走一小步就能离目标更近。举个例子，\(G=(0,0),\ m=(1,0),\ f=(1,1)\)，三点不共线，但走 0.1 步后距离还是从 1 降到了约 0.906。</p>
+    </div>
+
+    <details class="deep">
+      <summary>踩坑彩蛋：先 DM 后 CA，切换时要不要重锚 fake？<span class="sub">GD 和 Adam 给出了相反的答案</span></summary>
+      <div class="body">
+        <p>顺着三角形的直觉，我当时冒出一个挺优雅的方案：先只训 DM 把刹车建好，切到 CA 时把 fake 重新锚定到引导目标 \(p_w\) 上，这样推力从零平缓升起，岂不是自带预热、更稳？</p>
+        <p>一跑 toy，<b>GD</b> 果然听话：重锚让前 30 步最大步长从 3.0 lr 降到 1.65 lr，过冲从 0.29 降到 0.16。可换成真正训练用的 <b>Adam</b>（\(\beta_1=0, \beta_2=0.95\)），排序竟然反过来了——保留原 fake 时虽然第一步被停在 DM 平台小梯度上的二阶矩“踢”出去 4.47 倍 lr，但后面力一直下降、步长跟着收缩；反倒是重锚后力从零爬升，Adam 在力上升的区间里一路放大步长，过冲变成 0.14 对 0.01。</p>
+        <figure class="fig" style="margin:12px 0 8px">
+          <img src="img/fig5_reanchor.webp" alt="图 5：先 DM 后 CA 与重锚" loading="lazy">
+          <figcaption><b>图 5｜两阶段切换时重锚 fake。</b>(a) GD 下重锚确实更稳；(b)(c) Adam 下过冲排序反过来；(d) 保留 fake 时 Adam 第一步被踢出约 4.5 倍 lr。</figcaption>
+        </figure>
+      </div>
+    </details>
+
+    <!-- ================= 6 ================= -->
+    <h2 id="s6"><span class="num">06</span>阶梯：每开一个新的强弱对，平台就挪一次</h2>
+
+    <p>把 CFG 推广一下：任何“一强一弱”两个模型的差，都可以当作引导力。我把它们叫<b>强弱对</b>，分两类：</p>
+
+    <div class="tbl-wrap">
+      <table class="tbl">
+        <thead><tr><th>类型</th><th>例子</th><th>在振子里的角色</th></tr></thead>
+        <tbody>
+          <tr><td><b class="c-b">跟随型</b>：弱的一方跟着学生走</td><td>DM（teacher vs fake）、fres（学生 vs fake）</td><td>刹车。在目标处归零或停住</td></tr>
+          <tr><td><b class="c-e">固定型</b>：两边权重都不动</td><td>CFG / CA（条件 vs 无条件）、PAG（正常 vs 扰动注意力）、PT（多步 vs 单步）</td><td>引擎。<b>挪动不动点</b></td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <p>理想情况下，强弱差分对应的目标是一个“倾斜”的分布：</p>
+
+    <div class="eq">$$\pi_\lambda \;\propto\; p_+\left(\frac{p_+}{p_-}\right)^{\lambda}$$</div>
+
+    <p>它会放大“强模型比弱模型更喜欢”的区域。这个想法本身不新，Autoguidance 里就有。需要强调的是，它<b>不凭空增加知识</b>，也不保证这些区域符合人的审美。</p>
+
+    <p>振子图景给出的预测是：只用 DM 会到一个平台；每打开一个“含信息”的固定型强弱对，不动点就挪一次，于是出现一级新的台阶。</p>
+
+    <figure class="fig wide">
+      <img src="img/fig2_staircase.webp" alt="图 2：阶梯" loading="lazy">
+      <figcaption><b>图 2｜阶梯（2D + spread 的精确高斯 toy）。</b>(a) 只有 DM 到平台；400 步开 CA、800 步开 PAG、1200 步开 PT，每次都有新的一级；关掉 DM 只留 CA（红色点线）则先升后崩。(b) 每个固定型对都会挪动学生的均衡均值。(c) 含信息的引擎会把刹车一起拉起来，随机正负号拉不起来。(d) 温度（分布宽度）：fres 升温、PT 降温。注：toy 打分器是人为设定的，只用来展示动力学，不证明哪些真实对一定有效。</figcaption>
+    </figure>
+
+    <p>这个定性规律在真实训练里也很贴合：打开含信息的固定型对（比如 CFG）会挪动平台并把刹车建起来；而同幅度、零均值的随机扰动，或者把 fake 重置回 teacher，都不会抬高平台。当然，不是随便开一个新的强弱对就一定涨分——具体有没有用，还得看方向、作用的噪声层，以及刹车怎么配合。</p>
+
+    <p>剥掉记号之后，蒸馏里的推力几乎都可以看成“比出来的”：固定型强弱对决定<b>往哪走更好</b>，跟随型对决定<b>走到哪该停</b>。少前者，容易停在原平台；少后者，推力就很难稳稳落袋。</p>
+
+    <!-- ================= 7 ================= -->
+    <h2 id="s7"><span class="num">07</span>fres：推开“坏版本的自己”会怎样</h2>
+
+    <p>还有一个直觉：既然 fake 是“学生的坏版本”，那学生应该主动远离它，于是加一项 \(\gamma\,(\hat x_0 - F)\)，简称为 <i>fres</i>（fake residual）。</p>
+
+    <p>在高斯 toy 里，这一项可以精确拆成两半：</p>
+
+    <ul>
+      <li><b>均值那一半</b>正好是前面说的构造残差（fake 的滞后）乘上 γ，相当于给振子<b>减阻尼</b>：
+        <div class="eq">$$\ddot m + (\kappa - \eta\gamma)\,\dot m + \eta\kappa\,(m - G) = 0$$</div>
+        平衡点和刚度都不变，但阻尼从 κ 变成 κ − ηγ。<b>γ 超过 κ/η 就是负阻尼，越晃越大。</b>（回到上面的实验台，点预设 ⑥ 试试。）</li>
+      <li><b>样本之间那一半</b>把每个样本推离学生的中心，相当于<b>熵奖励</b>，也就是升温。不动点变成 \(q_t \propto p_t^{1/(1+\gamma)}\)。</li>
+    </ul>
+
+    <p>所以“fake 是学生的坏版本”这句话在高斯下是对的：fake 是学生<b>滞后的、平均过的副本</b>，推开它 = <b>升温 + 放大动量</b>。</p>
+
+    <figure class="fig wide">
+      <img src="img/fig6_fres.webp" alt="图 6：fres 的温度与阻尼" loading="lazy">
+      <figcaption><b>图 6｜fres = 升温（改不动点）+ 减阻尼（改动力学）。</b>(a) 越细的频率分量越容易被加热：DM 只能在 t ≲ σ<sub>k</sub> 的查询上校准分量 k 的温度，更粗的 t 上 teacher 根本看不见它。(b) 加热是指数式的，学习率越大升温越快。(c) 均值通道稳定性：红色区域 γ &gt; κ/η 发散。(d) fake 偏慢时，fres 会把微小扰动放大成发散振荡。</figcaption>
+    </figure>
+
+    <div class="callout warn">
+      <span class="ct">⚠️ 留意代理指标的陷阱</span>
+      <p>因为高频细节比低频构图更容易被 fres 加热，一个固定的正 \(\gamma\) 往往会让画面变锐、甚至把偏好打分拉高，同时悄悄引入高频伪影。振子只告诉你“分布正在升温”，至于升温之后图到底干不干净，还是得靠肉眼看图。</p>
+    </div>
+
+    <!-- ================= 8 ================= -->
+    <h2 id="s8"><span class="num">08</span>再深一点（给喜欢公式的人）</h2>
+
+    <p>上面全是一维、单个标量弹簧的故事。真实的网络是高维的，反馈是一个矩阵。这一节放几条我觉得最有意思的推广，默认折叠，不想看可以直接跳到下一节。先放一个可以玩的：</p>
+
+    <h3>慢 fake + 旋转的反馈 = 失稳</h3>
+
+    <p>考虑二维：每一瞬间，fake 给的反馈都<b>有一部分在往回拉</b>（强度 h），但同时带一点旋转（强度 ω）。如果 fake 无限快，这个系统对任何 ω 都是稳定的。可 fake 的跟随速度是有限的，这时稳定的充要条件是：</p>
+
+    <div class="eq-card">$$\kappa\, h \;\gt\; \eta\,\omega^2$$</div>
+
+    <!-- ===== Widget 3 ===== -->
+    <div class="widget" data-widget="rotation">
+      <div class="widget-head">
+        <div class="widget-title"><span class="badge-live">LIVE</span>旋转反馈的稳定性图</div>
+        <div class="widget-hint">在左图上点击 / 拖动选一个 (ω, κ)，η = h = 1</div>
+      </div>
+      <div class="presets">
+        <button class="preset-btn" data-rp="1,2">fake 快：κ = 2, ω = 1</button>
+        <button class="preset-btn" data-rp="1,0.5">fake 慢：κ = 0.5, ω = 1</button>
+        <button class="preset-btn" data-rp="0,0.3">没有旋转：ω = 0</button>
+      </div>
+      <div class="w-grid eq2">
+        <canvas class="cv-map" aria-label="最大特征值实部关于 ω 与 κ 的热力图"></canvas>
+        <canvas class="cv-traj" aria-label="学生偏离平衡点的二维轨迹"></canvas>
+      </div>
+      <div class="readout" style="margin-top:10px">
+        <div class="stat">κ<b class="ro-k">—</b></div>
+        <div class="stat">ω<b class="ro-o">—</b></div>
+        <div class="stat">κh vs ηω²<b class="ro-l">—</b></div>
+        <div class="stat">最大特征值实部<b class="ro-re">—</b></div>
+      </div>
+      <div class="verdict" style="margin-top:8px">…</div>
+    </div>
+
+    <p>例如 η = h = ω = 1：κ = 0.5 时最大特征值实部为 +0.087（失稳），κ = 2 时为 −0.214（稳定）。这里的 ω 只是 toy 里的“反馈旋转强度”，我们并没有在真实模型里测出它。</p>
+
+    <details class="deep">
+      <summary>恢复力和阻尼是两道不同的门槛<span class="sub">为什么“把 fake 训快”不是万能药</span></summary>
+      <div class="body">
+        <p>在一个平衡点附近，记学生偏移为 x，fake 读数的偏移为 z：</p>
+        <div class="eq">$$\dot x = \eta\,(a x - z),\qquad \dot z = \kappa\,(b x - z)$$</div>
+        <p>a 是 teacher / 引导对学生变化的即时响应，b 是 fake 闭环给的响应。消元得到</p>
+        <div class="eq">$$\ddot x + (\kappa - \eta a)\,\dot x + \eta\kappa\,(b - a)\,x = 0$$</div>
+        <p>稳定当且仅当</p>
+        <div class="eq">$$\underbrace{b \gt a}_{\text{净恢复力为正}} \qquad\text{且}\qquad \underbrace{\kappa \gt \eta a}_{\text{净阻尼为正}}$$</div>
+        <p>如果 b ≤ a，fake 训得再快也修不好，因为那是<b>恢复方向本身错了</b>；只有 b &gt; a 而 κ ≤ ηa 时，问题才单纯出在跟随速度上。</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>强弱引导的自由能视角<span class="sub">以及一个容易漏掉的限制</span></summary>
+      <div class="body">
+        <p>定义</p>
+        <div class="eq">$$\mathcal F_\lambda[q] = \mathrm{KL}(q\,\Vert\,p_+) - \lambda\,\mathbb E_q R,\qquad R = \log\frac{p_+}{p_-}$$</div>
+        <p>它等于 \(\mathrm{KL}(q\Vert\pi_\lambda)\) 加一个常数。在理想的分布流里沿 \(v = s_{\pi_\lambda} - s_q\) 走，有耗散关系</p>
+        <div class="eq">$$\frac{d\mathcal F_\lambda}{d\tau} = -\int q\,\Big\|\nabla\log\frac{q}{\pi_\lambda}\Big\|^2 dx \;\le\; 0$$</div>
+        <p>其中 \(-s_q\) 这一项就是 fake 提供的、随当前分布变化的反馈。</p>
+        <p><b>容易漏掉的限制：</b>逐个噪声水平 t 写出的目标 \(\pi_{\lambda,t}\)，不一定是同一个干净分布加噪的结果。反例：\(p_+ = \mathcal N(0,1)\)，\(p_- = \mathcal N(0,4)\)，λ = 1。t = 0.2 时反推出的干净方差是 0.549，t = 0.8 时却是 <b>−1.217</b>，这不可能是任何分布。所以多噪声训练本质上是一个折中，“每个强弱对都有一个学生能精确达到的不动点”这个说法太强了。</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>神经网络里是矩阵，不是标量弹簧<span class="sub">fake 的 loss 在降 ≠ 闭环稳定</span></summary>
+      <div class="body">
+        <p>在平衡点附近线性化，学生参数扰动 u、fake 参数扰动 v 满足</p>
+        <div class="eq">$$\begin{bmatrix}\dot u\\ \dot v\end{bmatrix} = \begin{bmatrix}\eta P_s A & -\eta P_s B\\ \kappa P_f C & -\kappa P_f H\end{bmatrix}\begin{bmatrix}u\\ v\end{bmatrix}$$</div>
+        <p>其中 B 是“fake 变化怎么进入学生更新”（读取），C 是“学生变化怎么被 fake 训练感知”（训练），H 是 fake 自身的恢复。如果 A = 0、<b>B = Cᵀ</b>（训练和读取互为转置），取合适的能量函数可以得到 \(\dot{\mathcal E} = -v^\top H v \le 0\)，系统必然耗散。一般情况下 B ≠ Cᵀ，就多出一个符号不定的交叉项 \(v^\top(C - B^\top)u\)：</p>
+        <p style="text-align:center"><b>fake 在自己的 loss 上一直在下降，不代表整个 student–fake 闭环是稳定的。</b></p>
+        <p>这其实就是“恢复力要作用在和测量相容的方向上”这句物理直觉的数学版本。</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>离散更新比连续振子多一道门槛<span class="sub">Jury 条件</span></summary>
+      <div class="body">
+        <p>实际训练是离散的：先更新 fake \(f' = (1-k)f + k\,b\,x\)，再更新学生 \(x' = x + \eta(a x - f')\)。二阶离散系统稳定要同时满足三条 Jury 条件：</p>
+        <div class="eq">$$\eta k(b-a) \gt 0,\qquad k - \eta a(1-k) \gt 0,\qquad 4 - 2k + \eta[(2-k)a - kb] \gt 0$$</div>
+        <p>放到 fres 上看挺有意思：因为 fake 先走一步，第二条给出的阻尼阈值从连续的 \(\gamma = k/\eta\) 稍微放宽到 \(\gamma_{\text{crit}} = k/[\eta(1-k)]\)（例如 \(\eta = k = 0.05\) 时，离散是 1.0526 对连续的 1）；但与此同时，离散系统多出了第三条<b>步长上限</b>——步子迈太大一样会震荡发散，这是连续振子看不见的。</p>
+      </div>
+    </details>
+
+    <details class="deep">
+      <summary>“持续提升”的极限<span class="sub">反复学同一个强弱对会怎样</span></summary>
+      <div class="body">
+        <p>如果第二阶段以冻结的旧学生 \(q_0\) 为参照、再学同一个强弱对，理想目标变成 \(q_0 (p_+/p_-)^\lambda\)；重复 n 次就是 \(q_0 (p_+/p_-)^{n\lambda}\)。这只是在不断加大同一个倾斜，<b>并不能无限地发现新能力</b>。多个强弱对在理想情况下与顺序无关，但真实有限训练里状态场一般不交换，所以顺序确实会影响结果，只是理论上说不出哪种顺序更好。</p>
+      </div>
+    </details>
+
+    <!-- ================= 9 ================= -->
+    <h2 id="s9"><span class="num">09</span>这个小模型的适用边界</h2>
+
+    <p>toy 好就好在简单，危险也危险在简单。用这个类比时，有几条边界值得一直记着，不要过度外推：</p>
+
+    <ul>
+      <li><b>真实 fake 的误差不只是滞后。</b>它还有拟合偏差，比如学的分布本身就不对、某些频段欠拟合。偏差会改不动点，这一点简单的标量振子里完全没有。</li>
+      <li><b>κ/η 是有效速率比，不是代码超参。</b>fake:student = 5:1 并不等于 \(\kappa/\eta = 5\)，所以 toy 只用来看定性行为和直觉，不能拿来算真实步数。</li>
+      <li><b>锚定了也不一定走直线。</b>只要加一个常数对角预条件器（比如 \(\mathrm{diag}(4, 0.25)\)），锚定后的路径就会明显弯曲。标量 Adam 的直线结论不能推广到逐参数的 Adam。</li>
+      <li><b>“没有刹车就必然跑飞”不是定理。</b>如果条件和无条件分布方差不同，纯 CA 的 score 差会依赖位置，于是可以有有限的吸引点（例如 \(p_c=\mathcal N(1,1)\)、\(p_u=\mathcal N(0,4)\) 时停在 \(4/3\)）。原 toy 的跑飞依赖同方差假设。</li>
+      <li><b>这里全是期望层面、无噪声的高斯模型。</b>逐样本梯度噪声、DMD 分母归一化以及多步共享参数的耦合，都落在它的范围之外。</li>
+    </ul>
+
+    <figure class="fig">
+      <img src="img/scope_audit.webp" alt="高斯振子模型的适用边界" loading="lazy">
+      <figcaption><b>适用边界一览。</b>(a) 离散步长让稳定边界发生偏移；(b) 对角预条件器会让锚定路径弯曲；(c) 方差不同时纯 CA 也可以有有限吸引点；(d) 不同噪声层 t 的目标往往要求互相矛盾的干净分布方差。</figcaption>
+    </figure>
+
+    <!-- ================= 10 ================= -->
+    <h2 id="s10"><span class="num">10</span>最后一步：刹车到底该看谁？</h2>
+
+    <p>回到第 04 节那张控制论毛病表，里面有一行其实比“滞后”还关键：<b>传感器有偏</b>。多步蒸馏里，推理时真正交付的只有学生的<em>最后一步</em>输出，但 DMD2、TDM 这类方法喂给 fake 的是各步混合预测或中间状态——于是哪怕最终交付已经完全正确，刹车依然不为零，还会继续把学生推偏。关于这点以及终点参照的完整做法，我们在 <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><b>eDMD</b></a> 里有详细展开，有兴趣可以直接看论文。</p>
+
+    <figure class="fig wide">
+      <img src="img/fb_brake_sees.webp" alt="不同刹车在正确学生上看到的残差" loading="lazy">
+      <figcaption><b>学生已经完全正确时，不同刹车看到的残差。</b>(b) TDM 式刹车（学中间状态）把直线路径学生往内拉，DMD2 式刹车（混合各步预测）把 ODE 路径学生往外推，只有<b>终点刹车</b>（只学交付出去的终图）在所有噪声层精确归零。</figcaption>
+    </figure>
+
+    <div class="paper-card">
+      <div class="pc-kicker">Related Paper</div>
+      <div class="pc-title">eDMD: Endpoint Distribution Matching for Few-Step Diffusion Distillation</div>
+      <div class="pc-authors">Tong Zhao, Xianfang Zeng, Yucheng Han, Ruoyu Wang, Mingkun Lei, Gang Yu, Chi Zhang · Nov 2026</div>
+      <div class="pc-links">
+        <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener">📄 arXiv:2611.17194</a>
+        <a href="https://github.com/Westlake-AGI-Lab/eDMD" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.37.5 0 5.78 0 12.29c0 5.21 3.44 9.63 8.21 11.19.6.11.82-.25.82-.57 0-.28-.01-1.02-.02-2-3.34.71-4.04-1.58-4.04-1.58-.55-1.37-1.34-1.74-1.34-1.74-1.09-.73.08-.72.08-.72 1.2.08 1.84 1.21 1.84 1.21 1.07 1.8 2.81 1.28 3.5.98.11-.76.42-1.28.76-1.57-2.67-.3-5.47-1.31-5.47-5.83 0-1.29.47-2.34 1.24-3.17-.12-.3-.54-1.52.12-3.17 0 0 1.01-.32 3.3 1.21a11.5 11.5 0 0 1 6 0c2.28-1.53 3.29-1.21 3.29-1.21.66 1.65.24 2.87.12 3.17.77.83 1.23 1.88 1.23 3.17 0 4.53-2.81 5.53-5.49 5.82.43.37.81 1.1.81 2.22 0 1.6-.01 2.89-.01 3.28 0 .32.21.69.83.57C20.57 21.91 24 17.5 24 12.29 24 5.78 18.63.5 12 .5z"/></svg>GitHub</a>
+      </div>
+    </div>
+
+    <h3>如果只带走三件事</h3>
+
+    <ol>
+      <li><b>分清“欠阻尼”和“恢复方向错了”。</b>加快 fake 只能治滞后。如果只是跟随速度的问题，加快 fake 应该主要缩短振荡和过冲。</li>
+      <li><b>关注 fake 到底在建模哪个分布，别只看它的回归 MSE。</b>fake 在自己的损失上降得很低，只说明它拟合好了你喂给它的数据，不代表它给学生的反馈会在正确的终点归零。</li>
+      <li><b>引导力和刹车要配套设计。</b>每个引擎都要配一个相容的刹车。刹车跟踪什么、从哪出发、跟多快，决定了引擎最后停在哪、走得稳不稳。</li>
+    </ol>
+
+    <p>几十亿参数的扩散模型，当然远比一根一维弹簧复杂。但在实际训模型时，很多让人头疼的怪现象，拆开来看往往只是把三件原本独立的事混在了一起：<b>瞄准哪（设定点）</b>、<b>在测谁（传感器）</b>、以及<b>跟多快（阻尼）</b>。一个好 toy 替代不了真实实验，但它能帮你在再烧掉几千卡时之前，先把该问的问题拆清楚。</p>
+
+    <p class="end-note">— 完 —<br>偏直觉的随手记录，欢迎交流讨论：<a href="mailto:zhaotong68@westlake.edu.cn">zhaotong68@westlake.edu.cn</a></p>
+
+    <h3 style="margin-top:36px">References</h3>
+    <ol class="refs">
+      <li>Zhao, T., Zeng, X., Han, Y., Wang, R., Lei, M., Yu, G., &amp; Zhang, C. <i>eDMD: Endpoint Distribution Matching for Few-Step Diffusion Distillation</i>. <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener">arXiv:2611.17194</a></li>
+      <li>Yin et al. <i>One-step Diffusion with Distribution Matching Distillation</i> (DMD). <a href="https://arxiv.org/abs/2311.18828" target="_blank" rel="noopener">arXiv:2311.18828</a></li>
+      <li>Yin et al. <i>Improved Distribution Matching Distillation for Fast Image Synthesis</i> (DMD2). <a href="https://arxiv.org/abs/2405.14867" target="_blank" rel="noopener">arXiv:2405.14867</a></li>
+      <li>Liu et al. <i>Decoupled DMD: CFG Augmentation as the Spear, Distribution Matching as the Shield</i> (D-DMD). <a href="https://arxiv.org/abs/2511.22677" target="_blank" rel="noopener">arXiv:2511.22677</a></li>
+      <li>Karras et al. <i>Guiding a Diffusion Model with a Bad Version of Itself</i> (Autoguidance). <a href="https://arxiv.org/abs/2406.02507" target="_blank" rel="noopener">arXiv:2406.02507</a></li>
+      <li>Bradley &amp; Nakkiran. <i>Classifier-Free Guidance is a Predictor-Corrector</i>. <a href="https://arxiv.org/abs/2408.09000" target="_blank" rel="noopener">arXiv:2408.09000</a></li>
+      <li>Sabour et al. <i>Align Your Flow: Scaling Continuous-Time Flow Map Distillation</i>. <a href="https://research.nvidia.com/labs/toronto-ai/AlignYourFlow/" target="_blank" rel="noopener">Project page</a></li>
+    </ol>
+
+    <div class="back-links">
+      <a href="../../blog.html">← 回到 Blog</a>
+      <a href="#top" onclick="window.scrollTo({top:0,behavior:'smooth'});return false;">↑ 回到顶部</a>
+    </div>
+
+  </article>
+
+    <footer>
+      <span>© 2026 Tong Zhao</span>
+      <span><a href="mailto:zhaotong68@westlake.edu.cn">zhaotong68@westlake.edu.cn</a></span>
+    </footer>
+  </div>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-label="放大查看图片"><img alt=""></div>
+
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+    onload="renderMathInElement(document.querySelector('.article'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
+  <script src="widgets.js?v=2"></script>
+  <script>
+    (function(){
+      // theme toggle (same as the rest of the site)
+      var root = document.documentElement, btn = document.getElementById('theme-toggle');
+      function paint(t){ root.setAttribute('data-theme', t); if (btn) btn.textContent = (t === 'dark' ? '☀️' : '🌙'); }
+      paint(root.getAttribute('data-theme') || 'light');
+      if (btn) btn.addEventListener('click', function(){
+        var t = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        localStorage.setItem('theme', t); paint(t);
+      });
+      // reading progress
+      var bar = document.getElementById('progress');
+      function prog(){ var h = document.documentElement; var p = h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight); bar.style.width = (100 * p) + '%'; }
+      window.addEventListener('scroll', prog, { passive: true }); prog();
+      // lightbox
+      var lb = document.getElementById('lightbox'), lbImg = lb.querySelector('img');
+      document.querySelectorAll('figure.fig img').forEach(function(img){
+        img.addEventListener('click', function(){ lbImg.src = img.src; lbImg.alt = img.alt; lb.classList.add('open'); });
+      });
+      lb.addEventListener('click', function(){ lb.classList.remove('open'); });
+      document.addEventListener('keydown', function(e){ if (e.key === 'Escape') lb.classList.remove('open'); });
+    })();
+  </script>
+</body>
+</html>
