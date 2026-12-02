@@ -31,6 +31,8 @@
 * { box-sizing: border-box; }
 
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+::selection { background: rgba(21,89,143,.16); }
+[data-theme="dark"] ::selection { background: rgba(111,179,238,.26); }
 
 body {
   margin: 0;
@@ -221,6 +223,7 @@ h2.section-title .ico { font-size: 1.15rem; line-height: 1; }
 .pub-thumb { width: 320px; align-self: center; position: relative; }   /* relative → venue tag overlays the thumbnail */
 .pub-thumb > a {
   display: block;
+  aspect-ratio: 2 / 1;
   border-radius: 8px;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -359,7 +362,7 @@ footer a:hover { color: var(--accent); }
   body { font-size: 16px; }
   .nav-name { display: none; }
   .topnav-inner { justify-content: center; }
-  .nav-links { gap: 16px; font-size: .88rem; }
+  .nav-links { gap: 12px; font-size: .86rem; }
 
   .intro { flex-direction: column; text-align: center; gap: 18px; padding-top: 34px; }
   .links { justify-content: center; }
@@ -387,7 +390,7 @@ footer a:hover { color: var(--accent); }
 }
 .theme-toggle:hover { background: var(--card); }
 
-[data-theme="dark"] .topnav { background: rgba(18,22,27,.82); }
+[data-theme="dark"] .topnav { background: rgba(20,24,29,.84); }
 [data-theme="dark"] .intro-photo,
 [data-theme="dark"] .pub-thumb > a { border-color: #2f3640; }
 [data-theme="dark"] .pub-thumb > a:hover { border-color: #444e5c; box-shadow: 0 6px 20px rgba(0,0,0,.38); }
@@ -428,7 +431,7 @@ a.m:hover { filter: brightness(1.06); text-decoration: none; }
 }
 .pub-scroll-wrap::before,
 .pub-scroll-wrap::after {
-  height: 36px;
+  height: 44px;
 }
 .scroll-wrap::before {
   top: 0;
@@ -449,8 +452,8 @@ a.m:hover { filter: brightness(1.06); text-decoration: none; }
 
 .scroll-area {
   overflow-y: auto;
-  overscroll-behavior: contain;
   padding-right: 10px;
+  padding-bottom: 10px;
   scrollbar-width: thin;
   scrollbar-color: rgba(120,130,145,.32) transparent;
 }
@@ -477,9 +480,17 @@ a.m:hover { filter: brightness(1.06); text-decoration: none; }
 
 /* ---------- academic service ---------- */
 .svc { list-style: none; margin: 0; padding: 0; }
-.svc li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; padding: 9px 0; border-bottom: 1px dashed var(--border); font-size: .96rem; }
+.svc li {
+  display: grid;
+  grid-template-columns: 175px 1fr;
+  column-gap: 16px;
+  align-items: baseline;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--border);
+  font-size: .96rem;
+}
 .svc li:last-child { border-bottom: none; }
-.svc .role { font-weight: 600; flex: 0 0 auto; }
+.svc .role { font-weight: 600; }
 .svc .venues { color: var(--muted); line-height: 1.7; }
 .svc-badge {
   display: inline-block;
@@ -504,6 +515,7 @@ a.m:hover { filter: brightness(1.06); text-decoration: none; }
 @media (max-width: 680px) {
   .news-scroll { max-height: 255px; }
   .pub-scroll { max-height: 74vh; }
+  .svc li { grid-template-columns: 1fr; row-gap: 2px; }
   #publications h2.section-title { flex-wrap: wrap; row-gap: 8px; }
   .pub-note { margin-left: 0; }
 }
