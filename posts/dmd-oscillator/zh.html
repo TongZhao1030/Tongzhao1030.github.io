@@ -15,7 +15,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Lora:ital,wght@0,500;0,600;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
-  <link rel="stylesheet" href="../../assets/css/style.css?v=6">
+  <link rel="stylesheet" href="../../assets/css/style.css?v=9">
   <link rel="stylesheet" href="post.css?v=3">
   <link rel="alternate" hreflang="en" href="index.html">
   <link rel="alternate" hreflang="zh-CN" href="zh.html">
@@ -513,7 +513,7 @@
         <p>它等于 \(\mathrm{KL}(q\Vert\pi_\lambda)\) 加一个常数。在理想的分布流里沿 \(v = s_{\pi_\lambda} - s_q\) 走，有耗散关系</p>
         <div class="eq">$$\frac{d\mathcal F_\lambda}{d\tau} = -\int q\,\Big\|\nabla\log\frac{q}{\pi_\lambda}\Big\|^2 dx \;\le\; 0$$</div>
         <p>其中 \(-s_q\) 这一项就是 fake 提供的、随当前分布变化的反馈。</p>
-        <p><b>容易漏掉的限制：</b>逐个噪声水平 t 写出的目标 \(\pi_{\lambda,t}\)，不一定是同一个干净分布加噪的结果。反例：\(p_+ = \mathcal N(0,1)\)，\(p_- = \mathcal N(0,4)\)，λ = 1。t = 0.2 时反推出的干净方差是 0.549，t = 0.8 时却是 <b>−1.217</b>，这不可能是任何分布。所以多噪声训练本质上是一个折中，“每个强弱对都有一个学生能精确达到的不动点”这个说法太强了。</p>
+        <p><b>容易漏掉的限制：</b>逐个噪声水平 t 写出的目标 \(\pi_{\lambda,t}\)，不一定是同一个干净分布加噪的结果。反例（线性插值 \(x_t = (1-t)x_0 + t\varepsilon\) 下）：\(p_+ = \mathcal N(0,1)\)，\(p_- = \mathcal N(0,4)\)，λ = 1。t = 0.2 时反推出的干净方差是 0.549，t = 0.8 时却是 <b>−1.217</b>，这不可能是任何分布。所以多噪声训练本质上是一个折中，“每个强弱对都有一个学生能精确达到的不动点”这个说法太强了。</p>
       </div>
     </details>
 
@@ -569,7 +569,7 @@
 
     <figure class="fig wide">
       <img src="img/fb_brake_sees.webp" alt="不同刹车在正确学生上看到的残差" loading="lazy">
-      <figcaption><b>学生已经完全正确时，不同刹车看到的残差。</b>(b) TDM 式刹车（学中间状态）把直线路径学生往内拉，DMD2 式刹车（混合各步预测）把 ODE 路径学生往外推，只有<b>终点刹车</b>（只学交付出去的终图）在所有噪声层精确归零。</figcaption>
+      <figcaption><b>学生已经完全正确时，不同刹车看到的残差。</b>(a) 在某一步的 waypoint 之上读数会削弱甚至反转 teacher 的信号。(b) TDM 式刹车（学中间状态）把直线路径学生往内拉，DMD2 式刹车（混合各步预测）把 ODE 路径学生往外推，只有<b>终点刹车</b>（只学交付出去的终图）在所有噪声层都压在底噪上。(c) 同时中间步仍需要匹配的读数区间与锚定，避免漂移。</figcaption>
     </figure>
 
     <div class="paper-card">
@@ -599,10 +599,11 @@
       <li>Zhao, T., Zeng, X., Han, Y., Wang, R., Lei, M., Yu, G., &amp; Zhang, C. <i>eDMD: Endpoint Distribution Matching for Few-Step Diffusion Distillation</i>. <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener">arXiv:2611.17194</a></li>
       <li>Yin et al. <i>One-step Diffusion with Distribution Matching Distillation</i> (DMD). <a href="https://arxiv.org/abs/2311.18828" target="_blank" rel="noopener">arXiv:2311.18828</a></li>
       <li>Yin et al. <i>Improved Distribution Matching Distillation for Fast Image Synthesis</i> (DMD2). <a href="https://arxiv.org/abs/2405.14867" target="_blank" rel="noopener">arXiv:2405.14867</a></li>
+      <li>Luo et al. <i>Learning Few-Step Diffusion Models by Trajectory Distribution Matching</i> (TDM). <a href="https://arxiv.org/abs/2503.07340" target="_blank" rel="noopener">arXiv:2503.07340</a></li>
       <li>Liu et al. <i>Decoupled DMD: CFG Augmentation as the Spear, Distribution Matching as the Shield</i> (D-DMD). <a href="https://arxiv.org/abs/2511.22677" target="_blank" rel="noopener">arXiv:2511.22677</a></li>
       <li>Karras et al. <i>Guiding a Diffusion Model with a Bad Version of Itself</i> (Autoguidance). <a href="https://arxiv.org/abs/2406.02507" target="_blank" rel="noopener">arXiv:2406.02507</a></li>
       <li>Bradley &amp; Nakkiran. <i>Classifier-Free Guidance is a Predictor-Corrector</i>. <a href="https://arxiv.org/abs/2408.09000" target="_blank" rel="noopener">arXiv:2408.09000</a></li>
-      <li>Sabour et al. <i>Align Your Flow: Scaling Continuous-Time Flow Map Distillation</i>. <a href="https://research.nvidia.com/labs/toronto-ai/AlignYourFlow/" target="_blank" rel="noopener">Project page</a></li>
+      <li>Sabour et al. <i>Align Your Flow: Scaling Continuous-Time Flow Map Distillation</i>. <a href="https://arxiv.org/abs/2506.14603" target="_blank" rel="noopener">arXiv:2506.14603</a></li>
     </ol>
 
     <div class="back-links">
@@ -623,7 +624,7 @@
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
   <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
     onload="renderMathInElement(document.querySelector('.article'),{delimiters:[{left:'$$',right:'$$',display:true},{left:'\\(',right:'\\)',display:false}],throwOnError:false});"></script>
-  <script src="widgets.js?v=2"></script>
+  <script src="widgets.js?v=3"></script>
   <script>
     (function(){
       // theme toggle (same as the rest of the site)

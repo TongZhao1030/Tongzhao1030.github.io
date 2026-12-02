@@ -197,7 +197,7 @@
      ===================================================================== */
   function Osc1D(el) {
     var q = function (s) { return el.querySelector(s); };
-    var N = 600, ETA = 0.04;
+    var N = 600, ETA = 0.05;
     var SCEN = {
       cfg1: { Tc: 0, G: 0, m0: 2, view: [-1.1, 2.6] },
       ca:   { Tc: 0, G: 3, m0: 0, view: [-0.8, 7.2] }
@@ -421,7 +421,7 @@
      ===================================================================== */
   function Triangle(el) {
     var q = function (s) { return el.querySelector(s); };
-    var N = 400, ETA = 0.04, LR = 0.035, B2 = 0.95;
+    var N = 400, ETA = 0.05, LR = 0.035, B2 = 0.95;
     var C = [0, 0], U = [0, -1];
     var st = { w: 4, r: 1, opt: 'gd', M0: [2, -0.5], show: { C: true, G: true, S: true }, step: N, playing: false };
     var runs = {}, raf = null, drag = false, view = null;
