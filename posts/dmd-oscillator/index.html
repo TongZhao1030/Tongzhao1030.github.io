@@ -136,8 +136,8 @@
 
     <p>At step 0 those two terms cancel out completely. Even better: in a linear-tracking toy, the fake is simply an exponential moving average (EMA) of the student’s past positions. That means the construction residual is <b>“current student − past student”</b> — and at first order, that acts just like <b>momentum</b>.</p>
 
-    <figure class="fig">
-      <img src="img/fig1_force_constructed_en.webp" alt="Fig 1: The force is constructed" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/fig1_force_constructed_en.webp?v=3" alt="Fig 1: The force is constructed" loading="lazy">
       <figcaption><b>Fig 1 | The force is constructed (1-D exact Gaussian toy, cfg 1).</b> (a) Fake leaves the teacher to chase the student before the student starts moving; (b) initial force is 0, and a slower fake builds force later; (c) actual force = ideal pull + lag residual; (d) eliminating F yields a damped oscillator, which we’ll derive next.</figcaption>
     </figure>
 
@@ -249,8 +249,8 @@
       <li><b>Dynamics (how you get there):</b> set by the fake’s tracking speed \(\kappa\) and initialization \(F_0\) — whether you creep in smoothly, overshoot, or ring.</li>
     </ul>
 
-    <figure class="fig">
-      <img src="img/fig4_engine_brake_en.webp?v=2" alt="Fig 2: An engine needs a brake" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/fig4_engine_brake_en.webp?v=3" alt="Fig 2: An engine needs a brake" loading="lazy">
       <figcaption><b>Fig 2 | An engine needs a brake.</b> (a) Turning on CA from the DM plateau: CA only (soft red) and CA + DM with a frozen fake (dashed magenta) overlap identically and run away linearly; a slow fake (κ/η = 0.25) overshoots to 2.2× the target before swinging back. (b) Engine stays constant while the brake ramps up to match it. (c) Phase portrait: only a tracking brake spirals into a fixed point. (d) Without a brake, quality rises briefly then crashes.</figcaption>
     </figure>
 
@@ -267,7 +267,7 @@
     <p>A 2-D Gaussian-mixture toy makes both halves jump off the screen — same guiding force with three brakes, plus when a teacher actually needs CFG in the first place:</p>
 
     <figure class="fig wide">
-      <img src="img/fb_force_brake_en.webp?v=2" alt="Fig 3: Same force, three brakes (2-D toy)" loading="lazy">
+      <img src="img/fb_force_brake_en.webp?v=3" alt="Fig 3: Same force, three brakes (2-D toy)" loading="lazy">
       <figcaption><b>Fig 3 | Same force, three brakes (2-D toy, 3 classes × 2 lobes each, w = 3).</b> (a) No tracking (CA only ≡ frozen fake): particles burst off the frame (radius → 11). (b) Slow fake (~50× slower): overshoots 1.7× past the data first, then loses the inner lobes. (c) Tracking fake: lands cleanly on the teacher’s guided target. (d) Mean sample radius over training: CA only and frozen fake coincide bit-for-bit. (e) A strong conditional teacher already peaks at w = 1 (DM only); only a weak conditional teacher benefits from w ≈ 2 — whether “CA is the engine” is a property of the teacher, not a law of DM.</figcaption>
     </figure>
 
@@ -382,8 +382,8 @@
       <li><b>Switch to Adam and the ranking can flip.</b> Because Adam normalizes step sizes by gradient magnitude, launching from zero force no longer slows you down — instead, ramping force up from zero gets amplified.</li>
     </ul>
 
-    <figure class="fig">
-      <img src="img/fig3_triangle_en.webp?v=2" alt="Fig 4: The triangle picture" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/fig3_triangle_en.webp?v=3" alt="Fig 4: The triangle picture" loading="lazy">
       <figcaption><b>Fig 4 | The triangle picture (original toy, w = 4, κ/η = 1).</b> (a) GD; (b) scalar Adam (both anchored and student-init travel along the straight line, while teacher-init bows sideways); (c) misalignment from the student–target line — only the teacher-init fake stays off-line throughout the transient; (d) relative distance to target, where sharp dips followed by bounces mean overshooting, not convergence.</figcaption>
     </figure>
 
@@ -398,7 +398,7 @@
         <p>Following the triangle intuition, I had what felt like a super clean idea: train DM-only first to build the brake, then when switching CA on, re-anchor the fake at the guided target \(p_w\) so force ramps up smoothly from zero — built-in warmup, way more stable, right?</p>
         <p>Under <b>GD</b>, the toy agreed wholeheartedly: max step over the first 30 steps dropped from 3.0 lr to 1.65 lr, and overshoot dropped from 0.29 to 0.16. Then we switched to <b>Adam</b> (\(\beta_1=0, \beta_2=0.95\), what we actually train with) — and the ranking completely flipped! Keeping the old fake gets a one-step 4.47× lr “kick” because Adam’s second moment is still tiny from the quiet DM plateau, then steps shrink as force decays; re-anchoring ramps force <em>up</em> from zero, which Adam amplifies into a larger overshoot (0.14 vs 0.01).</p>
         <figure class="fig" style="margin:12px 0 8px">
-          <img src="img/fig5_reanchor_en.webp" alt="Fig 5: Two-phase DM then CA with re-anchoring" loading="lazy">
+          <img src="img/fig5_reanchor_en.webp?v=3" alt="Fig 5: Two-phase DM then CA with re-anchoring" loading="lazy">
           <figcaption><b>Fig 5 | Re-anchoring the fake at the DM → CA switch.</b> (a) Re-anchoring wins under GD; (b)(c) Adam flips the overshoot order; (d) keeping the old fake gives Adam a ~4.5× lr first-step kick.</figcaption>
         </figure>
       </div>
@@ -451,7 +451,7 @@
     <p>Stacking distinct fixed pairs predicts a <b>staircase</b>: DM-only hits a first plateau (\(p_+\)); turning on a first informative fixed pair shifts equilibrium to \(\pi_{\lambda_1}\); turning on a second, genuinely different pair adds another tilt factor \((p_2^+/p_2^-)^{\lambda_2}\) and shifts the fixed point again — while a tracking brake ramps up each time to catch the student at the new step (and notice how this also helps explain why a student can outscore a single CFG-only teacher!). By contrast, zero-mean random signs or resetting the fake back to the teacher do not move the fixed point and never build a matching brake.</p>
 
     <figure class="fig wide">
-      <img src="img/fig2_staircase_en.webp?v=2" alt="Fig 6: The staircase" loading="lazy">
+      <img src="img/fig2_staircase_en.webp?v=3" alt="Fig 6: The staircase" loading="lazy">
       <figcaption><b>Fig 6 | The staircase (2-D + spread exact Gaussian toy).</b> (a) DM-only plateaus; turning on CA at 400, PAG at 800, and PT at 1200 each shifts the fixed point and lifts the curve, while turning DM off (dotted red) rises briefly then crashes. (b) Each fixed pair visibly moves the student’s equilibrium mean. (c) An informative engine pulls the brake up to match it; random signs don’t. (d) Temperature (spread): fres heats up, PT cools down. Caveat: the toy scorer is hand-picked to illustrate dynamics, not to prove which pairs help on real images.</figcaption>
     </figure>
 
@@ -476,7 +476,7 @@
     <p>So the hunch “fake is a bad version of the student” is literally right in the Gaussian toy: fake is a <b>lagging, averaged copy of the student</b>, and pushing away from it equals <b>heating + extra momentum</b>.</p>
 
     <figure class="fig wide">
-      <img src="img/fig6_fres_en.webp?v=2" alt="Fig 7: fres temperature and damping" loading="lazy">
+      <img src="img/fig6_fres_en.webp?v=3" alt="Fig 7: fres temperature and damping" loading="lazy">
       <figcaption><b>Fig 7 | fres = heating (changes fixed point) + less damping (changes dynamics).</b> (a) Finer frequencies overheat much faster: DM only calibrates mode k at t ≲ σ<sub>k</sub>, since heavy noise hides fine detail from the teacher. (b) Heating is exponential — higher learning rates cross the teacher’s temperature proportionally faster. (c) Stability map of the mean channel: red (γ &gt; κ/η) diverges. (d) When the fake is slow, fres turns a tiny perturbation into runaway oscillation.</figcaption>
     </figure>
 
@@ -587,8 +587,8 @@
       <li><b>Everything here is expectation-level, noiseless, and Gaussian.</b> Per-sample gradient noise, normalization denominators, and shared multi-step parameters all sit outside this toy.</li>
     </ul>
 
-    <figure class="fig">
-      <img src="img/scope_audit_en.webp" alt="Fig 8: Scope limits of the Gaussian oscillator toy" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/scope_audit_en.webp?v=3" alt="Fig 8: Scope limits of the Gaussian oscillator toy" loading="lazy">
       <figcaption><b>Fig 8 | Scope boundaries.</b> (a) Finite steps shift the stability boundary; (b) diagonal preconditioning bends an anchored path; (c) unequal variances give pure CA a finite attractor; (d) per-t targets imply incompatible clean variances across noise levels.</figcaption>
     </figure>
 
@@ -598,7 +598,7 @@
     <p>Back in Section 04’s control-theory table, one row turned out to matter even more than lag: <b>sensor bias</b>. In multi-step distillation, only the student’s <em>final</em> step output is delivered at inference time, yet methods like DMD2 or TDM train the fake on pooled predictions or intermediate states — so even when the delivered distribution is already exact, the brake stays nonzero and keeps pushing the student off the right fixed point. If you’re curious how that plays out in full, we follow this thread in <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><b>eDMD</b></a> (training the fake exclusively on delivered endpoint outputs).</p>
 
     <figure class="fig wide">
-      <img src="img/fb_brake_sees_en.webp?v=2" alt="Fig 9: What different brakes see on an already-exact student" loading="lazy">
+      <img src="img/fb_brake_sees_en.webp?v=3" alt="Fig 9: What different brakes see on an already-exact student" loading="lazy">
       <figcaption><b>Fig 9 | What different brakes see — and what happens when you train with them (2-step student, 2-D toy).</b> (a) Tested on an <em>already-exact</em> student, a TDM-style brake (intermediate states) spikes above s<sub>1</sub> = 0.5 and a DMD2-style brake (pooled step outputs) spikes at low noise; only an <b>endpoint brake</b> (delivered outputs only) stays flat at the noise floor across all t. (b) Zooming in on one class shows those spurious arrows pulling exact lobes inward (TDM) or pushing them outward (DMD2). (c)–(e) Actually training a 2-step student with only the brake swapped: the endpoint brake matches the true lobes (ED = 0.003), while TDM (0.126) and DMD2 (0.038) visibly distort the delivered distribution.</figcaption>
     </figure>
 

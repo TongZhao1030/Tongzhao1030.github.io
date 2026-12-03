@@ -136,8 +136,8 @@
 
     <p>起点处这两项恰好抵消。更有意思的是，在线性跟随的 toy 里，fake 其实就是学生过去位置的指数滑动平均（EMA），所以“构造残差”就是<b>“当前学生 − 过去学生的平均”</b>，它的一阶效应相当于<b>动量</b>。</p>
 
-    <figure class="fig">
-      <img src="img/fig1_force_constructed.webp" alt="图 1：引导力是构造出来的" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/fig1_force_constructed.webp?v=3" alt="图 1：引导力是构造出来的" loading="lazy">
       <figcaption><b>图 1｜力是构造出来的（1 维精确高斯 toy，cfg 1）。</b>(a) fake 从 teacher 出发，先追向学生，学生才开始动；(b) 起点的力为 0，fake 越慢，力建立得越晚；(c) 实际的力 = 理想拉力 + 构造残差；(d) 消去 F 就是一个阻尼振子，下一节细说。</figcaption>
     </figure>
 
@@ -249,8 +249,8 @@
       <li><b>动力学（怎么走到那）：</b>由 fake 的跟随速度 \(\kappa\) 和初始化 \(F_0\) 决定——是平稳滑进去、冲过头，还是来回震荡。</li>
     </ul>
 
-    <figure class="fig">
-      <img src="img/fig4_engine_brake.webp?v=2" alt="图 2：引擎需要刹车" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/fig4_engine_brake.webp?v=3" alt="图 2：引擎需要刹车" loading="lazy">
       <figcaption><b>图 2｜引擎需要刹车。</b>(a) 从 DM 平台打开 CA：只用 CA（浅红粗线）与有 DM 但 fake 冻结（洋红虚线）完全重合，一路匀速跑飞；fake 太慢（κ/η = 0.25）时，先冲到目标的 2.2 倍再长时间振荡。(b) 引擎恒定，刹车随着 fake 跟随逐渐建立，最后与引擎平衡。(c) 相图：只有跟随的 fake 才会绕回不动点。(d) 没有刹车时，分数只会先短暂上升随后崩溃。</figcaption>
     </figure>
 
@@ -267,7 +267,7 @@
     <p>下面这张 2D 高斯混合 toy 把两件事一次看明白：同一股引导力换三种刹车，以及到底什么时候才需要 CFG：</p>
 
     <figure class="fig wide">
-      <img src="img/fb_force_brake.webp?v=2" alt="图 3：同一股力，三种刹车" loading="lazy">
+      <img src="img/fb_force_brake.webp?v=3" alt="图 3：同一股力，三种刹车" loading="lazy">
       <figcaption><b>图 3｜同一股力，三种刹车（2D toy，三个类别各两瓣，w = 3）。</b>(a) 无跟随刹车（只用 CA ≡ fake 冻结）：样本直接冲出画面（2400 步跑到半径 11）。(b) 慢速刹车（慢约 50 倍）：先冲过头 1.7 倍再回落，内瓣几乎丢光。(c) 正常跟随刹车：稳稳停在 teacher 的引导目标分布上。(d) 训练过程中的平均径向位置：只用 CA 与 fake 冻结逐位重合。(e) 强条件 teacher 在 w = 1（只有 DM）就最好，只有弱条件 teacher 才需要 w ≈ 2 的 CFG——“CA 是不是引擎”取决于 teacher 本身，不是 DM 的固有规律。</figcaption>
     </figure>
 
@@ -382,8 +382,8 @@
       <li><b>换成 Adam，排序可能反过来。</b>Adam 的步长和力的大小基本无关，“从零起步”就不再吃亏，力从零升起的过程反而会被放大。</li>
     </ul>
 
-    <figure class="fig">
-      <img src="img/fig3_triangle.webp?v=2" alt="图 4：三角形图景" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/fig3_triangle.webp?v=3" alt="图 4：三角形图景" loading="lazy">
       <figcaption><b>图 4｜三角形图景（原始 toy，w = 4，κ/η = 1）。</b>(a) GD；(b) 标量 Adam（锚定和学生起点都严格走直线，只有起于 teacher 的路径向外弯）；(c) fake 偏离“学生—目标”连线的程度，只有起于 teacher 的那条一直不在线上；(d) 到目标的相对距离，深谷之后反弹说明是冲过了目标，不是已经稳定。</figcaption>
     </figure>
 
@@ -398,7 +398,7 @@
         <p>顺着三角形的直觉，我当时冒出一个挺优雅的方案：先只训 DM 把刹车建好，切到 CA 时把 fake 重新锚定到引导目标 \(p_w\) 上，这样推力从零平缓升起，岂不是自带预热、更稳？</p>
         <p>一跑 toy，<b>GD</b> 果然听话：重锚让前 30 步最大步长从 3.0 lr 降到 1.65 lr，过冲从 0.29 降到 0.16。可换成真正训练用的 <b>Adam</b>（\(\beta_1=0, \beta_2=0.95\)），排序竟然反过来了——保留原 fake 时虽然第一步被停在 DM 平台小梯度上的二阶矩“踢”出去 4.47 倍 lr，但后面力一直下降、步长跟着收缩；反倒是重锚后力从零爬升，Adam 在力上升的区间里一路放大步长，过冲变成 0.14 对 0.01。</p>
         <figure class="fig" style="margin:12px 0 8px">
-          <img src="img/fig5_reanchor.webp" alt="图 5：先 DM 后 CA 与重锚" loading="lazy">
+          <img src="img/fig5_reanchor.webp?v=3" alt="图 5：先 DM 后 CA 与重锚" loading="lazy">
           <figcaption><b>图 5｜两阶段切换时重锚 fake。</b>(a) GD 下重锚确实更稳；(b)(c) Adam 下过冲排序反过来；(d) 保留 fake 时 Adam 第一步被踢出约 4.5 倍 lr。</figcaption>
         </figure>
       </div>
@@ -451,7 +451,7 @@
     <p>把多个不同的固定型对依次叠加，自然就预测出<b>阶梯</b>：只用 DM 停在第一个平台（\(p_+\)）；开一个含信息的固定型对，不动点挪到 \(\pi_{\lambda_1}\)，分数上一级台阶；再开第二个维度不同的强弱对，目标再乘上一项 \((p_2^+/p_2^-)^{\lambda_2}\)，不动点继续挪，刹车也跟着抬高一截来接住它（这也顺便解释了前面为什么学生能超过单一 CFG 下的 teacher）。反过来，同幅度的随机正负号、或者把 fake 重置回 teacher，都不会挪动不动点，也拉不起配套的刹车（图 6c）。</p>
 
     <figure class="fig wide">
-      <img src="img/fig2_staircase.webp?v=2" alt="图 6：阶梯" loading="lazy">
+      <img src="img/fig2_staircase.webp?v=3" alt="图 6：阶梯" loading="lazy">
       <figcaption><b>图 6｜阶梯（2D + spread 的精确高斯 toy）。</b>(a) 只有 DM 停在原平台；400 步开 CA、800 步开 PAG、1200 步开 PT，每次都会挪动不动点并抬高一级；关掉 DM 只留 CA（红色点线）则先升后崩。(b) 每个固定型对都把学生的均衡均值挪到新位置。(c) 含信息的引擎会把刹车一起拉起来，随机正负号拉不起来。(d) 温度（分布宽度）：fres 升温、PT 降温。注：toy 打分器是人为设定的，只用来展示动力学，不证明哪些真实对一定有效。</figcaption>
     </figure>
 
@@ -476,7 +476,7 @@
     <p>所以“fake 是学生的坏版本”这句话在高斯下是对的：fake 是学生<b>滞后的、平均过的副本</b>，推开它 = <b>升温 + 放大动量</b>。</p>
 
     <figure class="fig wide">
-      <img src="img/fig6_fres.webp?v=2" alt="图 7：fres 的温度与阻尼" loading="lazy">
+      <img src="img/fig6_fres.webp?v=3" alt="图 7：fres 的温度与阻尼" loading="lazy">
       <figcaption><b>图 7｜fres = 升温（改不动点）+ 减阻尼（改动力学）。</b>(a) 越细的频率分量越容易被加热：DM 只能在 t ≲ σ<sub>k</sub> 的查询上校准分量 k 的温度，更粗的 t 上 teacher 根本看不见它。(b) 加热是指数式的，学习率越大升温越快。(c) 均值通道稳定性：红色区域 γ &gt; κ/η 发散。(d) fake 偏慢时，fres 会把微小扰动放大成发散振荡。</figcaption>
     </figure>
 
@@ -587,8 +587,8 @@
       <li><b>这里全是期望层面、无噪声的高斯模型。</b>逐样本梯度噪声、DMD 分母归一化以及多步共享参数的耦合，都落在它的范围之外。</li>
     </ul>
 
-    <figure class="fig">
-      <img src="img/scope_audit.webp" alt="图 8：高斯振子模型的适用边界" loading="lazy">
+    <figure class="fig wide">
+      <img src="img/scope_audit.webp?v=3" alt="图 8：高斯振子模型的适用边界" loading="lazy">
       <figcaption><b>图 8｜适用边界一览。</b>(a) 离散步长让稳定边界发生偏移；(b) 对角预条件器会让锚定路径弯曲；(c) 方差不同时纯 CA 也可以有有限吸引点；(d) 不同噪声层 t 的目标往往要求互相矛盾的干净分布方差。</figcaption>
     </figure>
 
@@ -598,7 +598,7 @@
     <p>回到第 04 节那张控制论毛病表，里面有一行其实比“滞后”还关键：<b>传感器有偏</b>。多步蒸馏里，推理时真正交付的只有学生的<em>最后一步</em>输出，但 DMD2、TDM 这类方法喂给 fake 的是各步混合预测或中间状态——于是哪怕最终交付已经完全正确，刹车依然不为零，还会继续把学生推离正确的不动点。关于这点以及终点参照的完整做法，我们在 <a href="https://arxiv.org/abs/2611.17194" target="_blank" rel="noopener"><b>eDMD</b></a> 里有详细展开，有兴趣可以直接看论文。</p>
 
     <figure class="fig wide">
-      <img src="img/fb_brake_sees.webp?v=2" alt="图 9：不同刹车在正确学生上看到的残差与训练结果" loading="lazy">
+      <img src="img/fb_brake_sees.webp?v=3" alt="图 9：不同刹车在正确学生上看到的残差与训练结果" loading="lazy">
       <figcaption><b>图 9｜不同刹车在正确学生上看到的残差，以及真实训练后果（两步学生，2D toy）。</b>(a) 在已经<em>完全正确</em>的学生上测残留推力：TDM 式刹车（学中间状态）在 s<sub>1</sub> = 0.5 以上骤升，DMD2 式刹车（混合各步预测）在低噪声段鼓包，只有<b>终点刹车</b>（只学交付终图）在所有噪声层都压在底噪上。(b) 放大一个类别可以看到，这些虚假箭头把原本正确的两瓣往内挤（TDM）或往外推（DMD2）。(c)–(e) 同样条件真正训练两步学生、只换刹车：终点刹车精确对齐真实分布（ED = 0.003），TDM（0.126）和 DMD2（0.038）则明显把交付分布推变形。</figcaption>
     </figure>
 
